@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "registry": [
+    {
+      "packId": "builtin.studio",
+      "name": "影棚与自然光人像",
+      "author": "Canvas 项目组",
+      "license": "CC0-1.0（原创内容，随应用分发）",
+      "origin": "本项目原创撰写，未复制任何第三方提示词集合"
+    },
+    {
+      "packId": "builtin.landscape",
+      "name": "风景与氛围",
+      "author": "Canvas 项目组",
+      "license": "CC0-1.0（原创内容，随应用分发）",
+      "origin": "本项目原创撰写，未复制任何第三方提示词集合"
+    },
+    {
+      "packId": "builtin.product",
+      "name": "产品与静物",
+      "author": "Canvas 项目组",
+      "license": "CC0-1.0（原创内容，随应用分发）",
+      "origin": "本项目原创撰写，未复制任何第三方提示词集合"
+    },
+    {
+      "packId": "builtin.illustration",
+      "name": "插画与概念设计",
+      "author": "Canvas 项目组",
+      "license": "CC0-1.0（原创内容，随应用分发）",
+      "origin": "本项目原创撰写，未复制任何第三方提示词集合"
+    }
+  ]
+}

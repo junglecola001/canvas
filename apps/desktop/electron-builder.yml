@@ -1,0 +1,38 @@
+appId: app.canvas.desktop
+productName: Canvas
+copyright: Copyright © 2026 Canvas
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+  - '!**/*.map'
+  - '!**/*.ts'
+asarUnpack:
+  - node_modules/sharp/**/*
+  - node_modules/@img/**/*
+  - node_modules/bmp-js/**/*
+extraMetadata:
+  main: out/main/index.js
+win:
+  icon: build/icons/icon.ico
+  requestedExecutionLevel: asInvoker
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+  artifactName: Canvas-${version}-${arch}-setup.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Canvas
+  uninstallDisplayName: Canvas
+  deleteAppDataOnUninstall: false
+  artifactName: Canvas-${version}-${arch}-setup.${ext}
+publish: null

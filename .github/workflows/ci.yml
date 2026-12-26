@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  quality:
+    name: Lint · Typecheck · Test (windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Unit & integration tests (canvas-core + Electron main + renderer)
+        run: pnpm test
+      - name: Build Electron bundles
+        run: pnpm --filter @canvas/desktop exec electron-vite build
+      - name: Build Web bundle (for Playwright)
+        run: pnpm build:web
+      - name: Install Playwright Chromium
+        run: pnpm --filter @canvas/e2e exec playwright install chromium
+      - name: Playwright E2E (mock IPC)
+        run: pnpm --filter @canvas/e2e test
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            tests/e2e/playwright-report
+            tests/e2e/test-results
+          if-no-files-found: ignore
+
+  dist:
+    name: Windows ${{ matrix.arch }} installer
+    needs: quality
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-latest
+          - arch: arm64
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck & test (core packages + main process on native arch)
+        run: |
+          pnpm typecheck
+          pnpm test
+      - name: Build Electron bundles
+        run: pnpm --filter @canvas/desktop exec electron-vite build
+      - name: Build NSIS installer (${{ matrix.arch }})
+        shell: pwsh
+        run: pnpm --filter @canvas/desktop exec electron-builder --win --${{ matrix.arch }} --config electron-builder.yml --publish never
+      - name: Verify executable architecture
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path apps/desktop/release -Recurse -Filter 'Canvas.exe' | Where-Object { $_.FullName -match 'win-unpacked' } | Select-Object -First 1
+          if (-not $exe) { throw '未找到 win-unpacked/Canvas.exe' }
+          node scripts/verify-pe-arch.mjs $exe.FullName ${{ matrix.arch }}
+      - name: Generate SHA256SUMS
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path apps/desktop/release -Filter '*.exe' | Where-Object { $_.Name -notmatch 'uninstaller' }
+          if (-not $files) { throw '未找到安装包产物' }
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $file.FullName).Hash.ToLower()
+            "$hash  $($file.Name)"
+          }
+          $lines | Set-Content -Encoding utf8 apps/desktop/release/SHA256SUMS-${{ matrix.arch }}.txt
+          Get-Content apps/desktop/release/SHA256SUMS-${{ matrix.arch }}.txt
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Canvas-${{ matrix.arch }}-installer
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/SHA256SUMS-${{ matrix.arch }}.txt
+          if-no-files-found: error

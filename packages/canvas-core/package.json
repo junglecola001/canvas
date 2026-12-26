@@ -1,0 +1,23 @@
+{
+  "name": "@canvas/canvas-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Canvas 画布文档模型：纯 TypeScript，无 DOM / React / Electron 依赖",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "vitest": "^5.1.2"
+  }
+}

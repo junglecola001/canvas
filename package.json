@@ -1,0 +1,32 @@
+{
+  "name": "canvas-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Canvas — 本地优先的 Windows 桌面 AI 图片创作画布（Electron + TypeScript 实现）",
+  "license": "MIT",
+  "packageManager": "pnpm@11.15.1",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @canvas/desktop dev",
+    "dev:web": "pnpm --filter @canvas/desktop dev:web",
+    "build": "pnpm --filter @canvas/desktop build",
+    "build:web": "pnpm --filter @canvas/desktop build:web",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "eslint .",
+    "test": "pnpm --filter @canvas/canvas-core test && pnpm --filter @canvas/desktop test",
+    "test:core": "pnpm --filter @canvas/canvas-core test",
+    "test:desktop": "pnpm --filter @canvas/desktop test",
+    "test:e2e": "pnpm build:web && pnpm --filter @canvas/e2e test",
+    "dist": "pnpm --filter @canvas/desktop dist",
+    "icon": "pnpm --filter @canvas/desktop icon",
+    "verify:arch": "node scripts/verify-pe-arch.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "eslint": "^10.17.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.77.0"
+  }
+}

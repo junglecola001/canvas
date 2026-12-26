@@ -1,0 +1,56 @@
+# 验证状态与待办验收清单
+
+> 更新日期：2026-12-26。本文件记录哪些链路已经通过自动化验证、哪些必须在真实环境（真实 PhotoCraft、真实模型渠道、真实签名与 ARM64 设备）上补充手测。
+
+## 本机环境
+
+- 操作系统：Windows 11 家庭版，**ARM64 主机**（`OSArchitecture = Arm64`）
+- 本地 Node.js `v23.9.0`（x64，在 ARM64 上模拟运行）、pnpm `11.15.1`
+- Electron 45.8.2（x64 包，模拟运行）、sharp 0.35.6（win32-x64 预编译）
+- 没有 Rust / MSVC 工具链 → 采用 plan.md §3.2 的 Electron + TypeScript 路线
+
+## 已通过自动化验证的链路
+
+| 链路 | 验证方式 | 证据 |
+|---|---|---|
+| 画布文档、连线、撤销重做、版本链、布局 | Vitest（`packages/canvas-core`） | 24 项通过 |
+| 项目保存 revision 冲突、备份轮转、项目包导出导入（不含密钥/外部路径） | Vitest + 临时数据目录 | `test/main/projects.test.ts` |
+| 素材入库去重、BMP 转 PNG、缩略图、`asset://` 协议、GC 保留规则 | Vitest + sharp | `test/main/assets.test.ts` |
+| 文件夹扫描过滤、分页搜索、失效/恢复、监听、路径越权与 junction 逃逸 | Vitest + 临时目录 + chokidar | `test/main/folders.test.ts` |
+| 提示词包校验/导入/导出/只读、渠道与 API Key 保护（DB/WAL/密文文件均无明文） | Vitest | `test/main/prompts-providers.test.ts` |
+| OpenAI 兼容生成：JSON 文生图、multipart 编辑（单图 `image`/多图 `image[]`）、`b64_json` 与 `url` 下载、失败分类、取消、重启恢复、重跑 | Vitest + 本地 mock HTTP 服务 | `test/main/generation.test.ts` |
+| PhotoCraft 控制客户端：challenge + HMAC、服务端证明校验失败即断开、写请求不自动重试、只读重试、`timeout: not run` 与 `timeout: no reply` 语义 | Vitest + 模拟 TCP 服务器 | `test/main/controlClient.test.ts` |
+| PhotoCraft 服务：受管实例参数与 token 文件、`app.open`、监听回传、哈希去重、`app.save` 手动取回、活动文档校验、降级直接打开、未安装引导错误码、检测顺序 | Vitest + 模拟受管 PhotoCraft 控制服务器 | `test/main/photocraftService.test.ts`、`test/main/detect.test.ts` |
+| 前端完整创作流程（提示词 → 生成 → PhotoCraft 子节点/版本/取回/撤销重做 → 文件夹参考连接 → 带参考图生成 → 保存） | Vitest + jsdom + Mock Bridge | `test/renderer/app-flow.test.tsx` |
+| Mock IPC 契约、格式化与 zh-CN 文案资源完整性 | Vitest + jsdom | `test/renderer/mockBridge.test.ts`、`utils.test.ts` |
+| Web 构建产物端到端流程 | Playwright（Chromium，Mock Bridge） | `tests/e2e/specs/canvas.spec.ts` |
+
+## P0 待关闭事项（真实环境）
+
+| # | 事项 | 状态 | 说明 / 操作建议 |
+|---|---|---|---|
+| 1 | 真实 PhotoCraft 控制通道：`--control <port> --control-token-file … --automation-read-root … --automation-write-root …` 启动、challenge 认证、`app.open`、`ui.focus` | ⏳ 待手测 | 安装 PhotoCraft `v0.24.6`（x64 或 ARM64 包），在设置中选择 `PhotoCraft.exe`；新建图片节点点「在 PhotoCraft 编辑」；检查 `handoff/sessions/<id>/source.png` 是否打开 |
+| 2 | 真实 PhotoCraft 对 PNG 的 Ctrl+S 就地保存行为（是否弹出格式选项、是否写回原路径） | ⏳ 待手测 | 在 PhotoCraft 修改后 Ctrl+S，观察画布是否出现「PhotoCraft 修改 v1」子节点与 Toast |
+| 3 | 真实 `app.save` 取回与活动文档校验（`session.list` 返回结构） | ⏳ 待手测 | 修改后不保存直接点「取回最新版本」。若返回结构不同，调整 `controlClient.ts` 的 `extractSessionsFromList` / `findActiveSessionPath` 并补一份真实返回样例到测试 |
+| 4 | 受管 PhotoCraft 与用户普通实例互不干扰；退出本应用不结束受管实例；重启后重连 | ⏳ 待手测 | 分别启动普通实例与受管实例，退出 Canvas 后确认受管 PhotoCraft 仍在；重新打开 Canvas 再编辑同一会话 |
+| 5 | 控制通道失败时的降级路径（直接打开 + 文件监听） | ✅ 模拟验证 / ⏳ 真机手测 | 可在设置中填一个不存在的控制端口/临时改名 exe 的 `--control` 行为模拟；真实场景下可用防火墙规则或旧版 PhotoCraft 验证 |
+| 6 | 真实 OpenAI 兼容渠道文生图与参考图编辑各跑一次（含 429 / 401 的错误展示） | ⏳ 待手测 | 设置 → 模型渠道 → 添加（Base URL / API Key / 拉取模型 / 开启图生图与参考图上限）→ 画布生成；确认日志与数据库中没有 API Key 明文 |
+| 7 | PhotoCraft x64 / ARM64 Release 资产与可执行文件名确认 | 部分完成 | 调研日 GitHub Release 同时提供 `windows-x86_64` 与 `windows-arm64`（最新为 nightly `v0.24.6-nightly.*`）；真实安装包文件名以 Release 资产为准，检测逻辑当前期望文件名包含 `PhotoCraft` 且为 `.exe` |
+
+## 发布前待办（P4）
+
+- [ ] **代码签名**：配置 Authenticode 证书，签名主程序、卸载器、NSIS 安装包并加时间戳；在 Release Notes 中说明 SmartScreen 声誉提示。
+- [ ] **x64 真实安装包构建**：在 `windows-latest` 或本机 x64 环境执行 `pnpm --filter @canvas/desktop dist:x64`，安装/卸载/升级验证。
+- [ ] **ARM64 原生安装包构建**：在 `windows-11-arm` 或真实 ARM64 设备执行 `pnpm --filter @canvas/desktop dist:arm64`，确认 `win-unpacked/Canvas.exe` 的 PE machine = `0xAA64`，并做冒烟（`scripts/verify-pe-arch.mjs`）。
+- [ ] **真实 ARM64 设备验收**：本机为 Windows 11 ARM64，但本地依赖以 x64 模拟运行；需在原生 ARM64 安装包上复跑 `pnpm test` 与手工验收场景。
+- [ ] **Windows 专项手测**：中文/空格/长路径、只读文件、文件被占用、文件夹删除与恢复、盘符断开、系统缩放 125%/150%、浅色/深色主题、单实例与双开。
+- [ ] **性能实测**：5,000 张图片文件夹首次索引耗时、300 节点/400 边平移缩放帧率、冷启动到可操作时间、打开 50 节点项目耗时；结果写入版本测试报告并校准 README 中的目标值。
+- [ ] **真实项目包跨机导入**：导出 `.canvas.zip` 在另一台机器导入，确认提示词、节点结构、素材与版本可用，外部文件夹节点显示「需重新授权」。
+- [ ] **NSIS 按用户安装**在无管理员权限账户下的安装/卸载路径验证；WebView2 缺失时的在线引导提示。
+
+## 已知限制（MVP 范围内接受）
+
+- PhotoCraft 保存的 `.psd` 暂不入素材库（只记录日志）；PNG/JPEG/WebP/TIFF/BMP 支持。
+- 内置提示词为原创示例（4 包 32 条），正式内容需产品确认授权后替换。
+- 本地文件夹单图节点（`localRef`）暂不支持直接「另存为」，需先入素材库（用作参考/生成后再另存）。
+- 自动更新、`.pcraft` 分层往返、视频/音频节点、Agent/MCP、插件市场不在 MVP 范围。
