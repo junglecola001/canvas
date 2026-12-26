@@ -89,8 +89,8 @@ jobs:
       - name: Verify executable architecture
         shell: pwsh
         run: |
-          $exe = Get-ChildItem -Path apps/desktop/release -Recurse -Filter 'Canvas.exe' | Where-Object { $_.FullName -match 'win-unpacked' } | Select-Object -First 1
-          if (-not $exe) { throw '未找到 win-unpacked/Canvas.exe' }
+          $exe = Get-ChildItem -Path apps/desktop/release -Recurse -Filter 'Canvas.exe' | Where-Object { $_.FullName -match 'unpacked' } | Select-Object -First 1
+          if (-not $exe) { throw '未找到解包目录中的 Canvas.exe' }
           node scripts/verify-pe-arch.mjs $exe.FullName ${{ matrix.arch }}
       - name: Generate SHA256SUMS
         shell: pwsh
