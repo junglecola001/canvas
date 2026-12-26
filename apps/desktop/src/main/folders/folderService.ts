@@ -96,6 +96,7 @@ export class FolderService {
   private readonly watchEnabled: boolean;
   private readonly debounceMs: number;
   private readonly watchers = new Map<string, FSWatcher>();
+  private readonly readyWatchers = new Set<string>();
   private readonly scanning = new Set<string>();
   private readonly rescanQueued = new Set<string>();
   private readonly pendingPaths = new Map<string, Set<string>>();
@@ -507,7 +508,9 @@ export class FolderService {
       });
       // 监听就绪后做一次对账扫描，补齐监听启动期间发生的变化（类似 ReadDirectoryChangesW 溢出后的重扫）
       watcher.on('ready', () => {
-        if (this.watchers.get(row.id) === watcher) this.kickScan(row.id);
+        if (this.watchers.get(row.id) !== watcher) return;
+        this.readyWatchers.add(row.id);
+        this.kickScan(row.id);
       });
       watcher.on('error', (error: unknown) => {
         this.logger?.warn('folder.watch_error', { folderId: row.id, message: error instanceof Error ? error.message : String(error) });
@@ -520,11 +523,17 @@ export class FolderService {
   }
 
   private closeWatcher(folderId: string): void {
+    this.readyWatchers.delete(folderId);
     const watcher = this.watchers.get(folderId);
     if (watcher) {
       this.watchers.delete(folderId);
       void watcher.close().catch(() => undefined);
     }
+  }
+
+  /** 文件监听是否已经就绪（测试与内部诊断使用）。 */
+  isWatcherReady(folderId: string): boolean {
+    return this.readyWatchers.has(folderId);
   }
 
   private handleWatchEvent(folderId: string, root: string, eventName: string, changedPath: string): void {

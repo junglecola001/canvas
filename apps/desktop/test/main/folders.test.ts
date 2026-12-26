@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EV } from '../../src/shared/api';
 import { assertSafeRelPath, isPathInside, resolveFolderFilePath } from '../../src/main/folders/pathSafety';
-import { createTestWorkspace, makeJpeg, makePng, sleep } from '../helpers/workspace';
+import { createTestWorkspace, makeJpeg, makePng, waitUntil } from '../helpers/workspace';
 
 async function setupFolder(ws: ReturnType<typeof createTestWorkspace>) {
   const root = path.join(ws.dir, 'photos');
@@ -134,8 +134,9 @@ describe('FolderService 扫描与索引', () => {
       mkdirSync(root, { recursive: true });
       writeFileSync(path.join(root, 'one.png'), await makePng(20, 20));
       const folder = await ws.ctx.folders.addAndScan({ path: root });
-      // 等待 chokidar 就绪
-      await sleep(600);
+      // 等待 chokidar 就绪，并等就绪触发的对账扫描结束，确保后续变化全部走监听路径
+      await waitUntil(() => ws.ctx.folders.isWatcherReady(folder.id), 10_000);
+      await ws.ctx.folders.waitForIdle();
       writeFileSync(path.join(root, 'two.png'), await makePng(40, 30));
       const event = await ws.events.waitFor(EV.foldersChanged, (payload) => payload.folderId === folder.id && payload.added >= 1 && payload.reason === 'watch', 10_000);
       expect(event.reason).toBe('watch');
