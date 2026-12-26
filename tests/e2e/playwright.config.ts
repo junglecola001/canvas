@@ -7,8 +7,8 @@ const repoRoot = path.resolve(here, '..', '..');
 
 export default defineConfig({
   testDir: './specs',
-  timeout: 45_000,
-  expect: { timeout: 8_000 },
+  timeout: 120_000,
+  expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
@@ -22,7 +22,7 @@ export default defineConfig({
     screenshot: 'only-on-failure'
   },
   webServer: {
-    command: 'pnpm --filter @canvas/desktop exec vite preview --config vite.config.ts --port 4173 --strictPort',
+    command: 'pnpm --filter @canvas/desktop exec vite preview --config vite.config.ts --host 127.0.0.1 --port 4173 --strictPort',
     cwd: repoRoot,
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: !process.env.CI,

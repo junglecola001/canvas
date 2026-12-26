@@ -43,7 +43,7 @@ import type {
 } from '../../../shared/api';
 import { t } from '../i18n';
 import { api, errorMessage } from '../lib/ipc';
-import { getCanvasInsertionPoint } from '../features/canvas/canvasController';
+import { getCanvasController, getCanvasInsertionPoint } from '../features/canvas/canvasController';
 import { useLibraryStore } from './library';
 import { useUiStore } from './ui';
 
@@ -138,6 +138,19 @@ function historyMeta(): Pick<WorkspaceState, 'canUndo' | 'canRedo' | 'undoLabel'
 function centerFor(width: number, height: number): { x: number; y: number } {
   const center = getCanvasInsertionPoint();
   return { x: Math.round(center.x - width / 2), y: Math.round(center.y - height / 2) };
+}
+
+/** 新节点加入后把视口平移到包含它们的位置，避免节点落在可视区域之外。 */
+function focusNewNodes(ids: string[]): void {
+  if (ids.length === 0) return;
+  const run = (): void => {
+    try {
+      getCanvasController()?.focusNodes(ids);
+    } catch {
+      // 忽略：画布可能尚未挂载或已卸载
+    }
+  };
+  setTimeout(run, 60);
 }
 
 function defaultGeneratorSettings(): { providerId: string | null; model: string; size: string; n: number } {
@@ -628,6 +641,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       };
       apply('添加提示词节点', addNode(doc, node));
       set({ selectedNodeIds: [id], selectedEdgeIds: [] });
+      focusNewNodes([id]);
       return id;
     },
 
@@ -667,6 +681,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       const edge = buildPromptEdge(promptId, generatorId);
       apply('用此提示词生成', addNodesAndEdges(doc, [promptNode, generatorNode], [edge]));
       set({ selectedNodeIds: [generatorId], selectedEdgeIds: [] });
+      focusNewNodes([promptId, generatorId]);
       return generatorId;
     },
 
@@ -687,6 +702,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       };
       apply('添加生成节点', addNode(doc, node));
       set({ selectedNodeIds: [id], selectedEdgeIds: [] });
+      focusNewNodes([id]);
       return id;
     },
 
@@ -707,6 +723,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       };
       apply('添加文件夹节点', addNode(doc, node));
       set({ selectedNodeIds: [id], selectedEdgeIds: [] });
+      focusNewNodes([id]);
       return id;
     },
 
@@ -736,6 +753,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       };
       apply('添加文件夹图片', addNode(doc, node));
       set({ selectedNodeIds: [id], selectedEdgeIds: [] });
+      focusNewNodes([id]);
       return id;
     },
 
@@ -776,6 +794,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       }
       apply('添加图片节点', doc);
       set({ selectedNodeIds: createdIds, selectedEdgeIds: [] });
+      focusNewNodes(createdIds);
       return createdIds;
     },
 

@@ -38,7 +38,8 @@
 
 - `pnpm lint`、`pnpm typecheck` 通过
 - `pnpm test`：`canvas-core` 24 项、Electron 主进程 61 项、渲染层 15 项（含 jsdom 完整创作流程）全部通过
-- `pnpm build:web`、`electron-vite build` 通过；Playwright 浏览器层用例见 `tests/e2e`
+- `pnpm build:web`、`electron-vite build` 通过
+- `pnpm --filter @canvas/e2e test`：Playwright（Chromium，真实 Web 构建产物 + Mock Bridge）2 项端到端流程通过
 - 真实 PhotoCraft `v0.24.6`（nightly 或稳定版）、真实模型渠道、签名安装包与真实 ARM64 设备的验收清单见 [`docs/verification.md`](./docs/verification.md)
 
 ---

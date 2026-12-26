@@ -218,13 +218,13 @@ function CanvasInner({ projectId }: { projectId: string }) {
       },
       getViewport: () => rf.getViewport(),
       fitView: () => {
-        void rf.fitView({ padding: 0.22, maxZoom: 1.1, duration: 220 });
+        void rf.fitView({ padding: 0.22, maxZoom: 1.1, duration: 220 }).catch(() => undefined);
       },
       zoomTo: (zoom) => {
-        void rf.zoomTo(zoom, { duration: 180 });
+        void rf.zoomTo(zoom, { duration: 180 }).catch(() => undefined);
       },
       focusNodes: (nodeIds) => {
-        void rf.fitView({ nodes: nodeIds.map((id) => ({ id })), padding: 0.35, maxZoom: 1, duration: 260 });
+        void rf.fitView({ nodes: nodeIds.map((id) => ({ id })), padding: 0.35, maxZoom: 1, duration: 260 }).catch(() => undefined);
       },
       screenToFlow: (clientX, clientY) => rf.screenToFlowPosition({ x: clientX, y: clientY })
     };
@@ -323,15 +323,28 @@ function CanvasInner({ projectId }: { projectId: string }) {
     const positions: Record<string, { x: number; y: number }> = {};
     let hasPositions = false;
     const removeIds: string[] = [];
+    const selectChanges: Array<{ id: string; selected: boolean }> = [];
     for (const change of changes) {
       if (change.type === 'position' && change.position) {
         positions[change.id] = change.position;
         hasPositions = true;
       } else if (change.type === 'remove') {
         removeIds.push(change.id);
+      } else if (change.type === 'select') {
+        selectChanges.push({ id: change.id, selected: Boolean(change.selected) });
       }
     }
     if (hasPositions) useWorkspaceStore.getState().setPositions(positions);
+    if (selectChanges.length > 0) {
+      // 受控模式下必须把 React Flow 的 select 变更写回文档选中状态，否则点击节点不会选中
+      const store = useWorkspaceStore.getState();
+      const next = new Set(store.selectedNodeIds);
+      for (const change of selectChanges) {
+        if (change.selected) next.add(change.id);
+        else next.delete(change.id);
+      }
+      store.setSelection([...next], store.selectedEdgeIds);
+    }
     if (removeIds.length > 0) {
       const store = useWorkspaceStore.getState();
       store.setSelection(removeIds, []);
@@ -340,8 +353,19 @@ function CanvasInner({ projectId }: { projectId: string }) {
   }, []);
 
   const handleEdgesChange = useCallback((changes: EdgeChange[]) => {
+    const selectChanges: Array<{ id: string; selected: boolean }> = [];
     for (const change of changes) {
       if (change.type === 'remove') useWorkspaceStore.getState().removeEdge(change.id);
+      else if (change.type === 'select') selectChanges.push({ id: change.id, selected: Boolean(change.selected) });
+    }
+    if (selectChanges.length > 0) {
+      const store = useWorkspaceStore.getState();
+      const next = new Set(store.selectedEdgeIds);
+      for (const change of selectChanges) {
+        if (change.selected) next.add(change.id);
+        else next.delete(change.id);
+      }
+      store.setSelection(store.selectedNodeIds, [...next]);
     }
   }, []);
 

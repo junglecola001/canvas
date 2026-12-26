@@ -76,7 +76,7 @@ test('提示词生成 → PhotoCraft 版本 → 撤销重做 → 刷新恢复 �
   const projectCard = page.getByTestId('project-card').first();
   await expect(projectCard).toContainText('春季人像探索');
   await projectCard.getByRole('button', { name: '导出项目包' }).click();
-  await expect(page.getByText(/项目包已导出/)).toBeVisible();
+  await expect(page.getByText(/项目包已导出/).last()).toBeVisible();
   await projectCard.getByRole('button', { name: '删除项目' }).click();
   await expect(page.getByRole('alertdialog')).toBeVisible();
   await page.getByRole('alertdialog').getByRole('checkbox').check();
@@ -114,14 +114,22 @@ test('本地文件夹参考图：添加文件夹、勾选图片、连接生成�
   await expect(localImageNode).toHaveCount(1);
   await expect(localImageNode.locator('img')).toHaveAttribute('src', /^data:image\/svg\+xml/);
 
+  // 让所有节点都在视口内，便于点选缩略图与生成节点
+  await page.getByRole('button', { name: '适应内容' }).click();
+  await page.waitForTimeout(400);
+
   // 在文件夹节点里勾选两张图片
   const folderNode = page.locator('.react-flow__node[data-id]').filter({ hasText: 'looks' }).first();
   await folderNode.getByRole('button', { name: 'looks/coat-01.jpg' }).click();
   await folderNode.getByRole('button', { name: 'looks/coat-02.jpg' }).click();
   await expect(folderNode.getByText('已选 2 张')).toBeVisible();
 
-  // 选中生成节点：检查器里把文件夹节点连接为参考来源
-  await page.locator('.react-flow__node[data-id]').filter({ hasText: '生成' }).first().click({ position: { x: 20, y: 12 } });
+  // 选中生成节点（点击节点卡片左上角头部区域，避免点到节点内的按钮）：检查器里把文件夹节点连接为参考来源
+  const generatorNode = page.locator('.react-flow__node[data-id]').filter({ hasText: '生成' }).first();
+  const generatorBox = await generatorNode.boundingBox();
+  expect(generatorBox).not.toBeNull();
+  await page.mouse.click(generatorBox!.x + 26, generatorBox!.y + 14);
+  await expect(inspector.getByRole('button', { name: '生成', exact: true })).toBeVisible();
   await expect(inspector.getByText(/已选 2 张/)).toBeVisible();
   const connectRow = inspector.locator('div', { hasText: '已选 2 张' }).filter({ has: page.getByRole('button', { name: '连接' }) }).last();
   await connectRow.getByRole('button', { name: '连接' }).click();

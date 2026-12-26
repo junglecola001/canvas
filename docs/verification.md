@@ -23,7 +23,7 @@
 | PhotoCraft 服务：受管实例参数与 token 文件、`app.open`、监听回传、哈希去重、`app.save` 手动取回、活动文档校验、降级直接打开、未安装引导错误码、检测顺序 | Vitest + 模拟受管 PhotoCraft 控制服务器 | `test/main/photocraftService.test.ts`、`test/main/detect.test.ts` |
 | 前端完整创作流程（提示词 → 生成 → PhotoCraft 子节点/版本/取回/撤销重做 → 文件夹参考连接 → 带参考图生成 → 保存） | Vitest + jsdom + Mock Bridge | `test/renderer/app-flow.test.tsx` |
 | Mock IPC 契约、格式化与 zh-CN 文案资源完整性 | Vitest + jsdom | `test/renderer/mockBridge.test.ts`、`utils.test.ts` |
-| Web 构建产物端到端流程 | Playwright（Chromium，Mock Bridge） | `tests/e2e/specs/canvas.spec.ts` |
+| Web 构建产物端到端流程 | Playwright（Chromium，Mock Bridge，2 项通过） | `tests/e2e/specs/canvas.spec.ts`：提示词生成 → PhotoCraft 子节点/版本/取回/撤销重做 → 刷新恢复 → 导出/删除；本地文件夹参考图勾选、连接、带参考图生成 |
 
 ## P0 待关闭事项（真实环境）
 

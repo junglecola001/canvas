@@ -2,6 +2,7 @@
   "name": "@canvas/e2e",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "Canvas Web 层 Playwright 端到端用例（Mock IPC）",
   "scripts": {
     "test": "playwright test",

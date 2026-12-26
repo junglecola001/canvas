@@ -14,6 +14,7 @@ interface MockRequest {
   url: string;
   headers: http.IncomingHttpHeaders;
   body: Buffer;
+  socket: http.IncomingMessage['socket'];
 }
 
 interface MockServer {
@@ -30,7 +31,7 @@ async function startMockServer(handler: Handler): Promise<MockServer> {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
-      const entry: MockRequest = { method: req.method ?? 'GET', url: req.url ?? '/', headers: req.headers, body: Buffer.concat(chunks) };
+      const entry: MockRequest = { method: req.method ?? 'GET', url: req.url ?? '/', headers: req.headers, body: Buffer.concat(chunks), socket: req.socket };
       requests.push(entry);
       Promise.resolve(handler(entry, res, requests.length - 1)).catch(() => {
         if (!res.headersSent) res.statusCode = 500;

@@ -134,8 +134,8 @@ describe('App 完整创作流程（Mock Bridge）', () => {
       const leftPanel = screen.getByRole('complementary', { name: '本地文件夹' });
       await user.click(within(leftPanel).getAllByRole('button', { name: '添加文件夹' })[0]!);
       await waitFor(() => expect(within(leftPanel).getByTestId('folder-grid')).toBeInTheDocument());
-      expect(within(leftPanel).getByText('looks')).toBeInTheDocument();
-      await user.click(within(leftPanel).getByRole('button', { name: '添加到画布' }));
+      expect(within(leftPanel).getAllByText('looks').length).toBeGreaterThan(0);
+      await user.click(within(leftPanel).getAllByRole('button', { name: '添加到画布' })[0]!);
       doc = useWorkspaceStore.getState().doc!;
       const folderNode = doc.nodes.find((node) => node.type === 'folder-ref')!;
       expect(folderNode.type === 'folder-ref' && folderNode.data.selectedPaths).toEqual([]);
@@ -152,10 +152,12 @@ describe('App 完整创作流程（Mock Bridge）', () => {
       expect((await screen.findAllByText('已选 2 张')).length).toBeGreaterThan(0);
 
       // 选中生成节点，在检查器里把文件夹节点连接为参考来源
-      const generatorEl = document.querySelector(`.react-flow__node[data-id="${generatorId}"]`);
-      expect(generatorEl).not.toBeNull();
-      fireEvent.click(generatorEl as Element);
+      // （jsdom 中 React Flow 节点没有布局尺寸，点击命中测试不可用，这里直接设置选中状态；
+      //   浏览器里的真实点选由 Playwright E2E 覆盖）
+      expect(document.querySelector(`.react-flow__node[data-id="${generatorId}"]`)).not.toBeNull();
+      act(() => useWorkspaceStore.getState().setSelection([generatorId], []));
       await waitFor(() => expect(useWorkspaceStore.getState().selectedNodeIds).toEqual([generatorId]));
+      await waitFor(() => expect(document.querySelector('.react-flow__node.selected')).not.toBeNull());
       const inspectorNow = screen.getByRole('complementary', { name: '检查器' });
       const connectRow = (await within(inspectorNow).findByText(/已选 2 张/)).closest('div');
       expect(connectRow).not.toBeNull();
