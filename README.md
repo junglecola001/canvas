@@ -40,7 +40,10 @@
 - `pnpm test`：`canvas-core` 24 项、Electron 主进程 61 项、渲染层 15 项（含 jsdom 完整创作流程）全部通过
 - `pnpm build:web`、`electron-vite build` 通过
 - `pnpm --filter @canvas/e2e test`：Playwright（Chromium，真实 Web 构建产物 + Mock Bridge）2 项端到端流程通过
-- 真实 PhotoCraft `v0.24.6`（nightly 或稳定版）、真实模型渠道、签名安装包与真实 ARM64 设备的验收清单见 [`docs/verification.md`](./docs/verification.md)
+- `pnpm smoke:electron`：在**真实 Electron 45 运行时**启动已构建应用（临时数据目录）验证 preload 桥、项目新建与提示词节点、SQLite 保存、`asset://` 协议加载 sharp 缩略图、关闭后重启自动恢复项目与节点，全部通过且无页面错误
+- **GitHub Actions CI（commit `877cae2`）全绿**：`quality`（lint / typecheck / 全部测试 / Electron 构建 / Playwright）、`Windows x64 installer`（`windows-latest`）、`Windows arm64 installer`（原生 `windows-11-arm` runner，含 ARM64 测试、PE 架构校验与 SHA256SUMS）；产物 `Canvas-x64-installer`（122.7 MB）与 `Canvas-arm64-installer`（116.4 MB）
+- 本地还成功打包了未签名 x64 安装包 `Canvas-0.1.0-x64-setup.exe`（129,013,298 字节，SHA-256 `9c530c929d9903ea25c117387a7f27ad3a50b1854de5dad081fc36ce31169d1e`），`win-unpacked/Canvas.exe` 的 PE 架构校验为 x64
+- **尚未完成**（需真实环境手测）：真实 PhotoCraft `v0.24.6` 控制通道与保存行为、真实模型渠道生图、代码签名、真实 ARM64 设备上的人工验收与性能实测。清单见 [`docs/verification.md`](./docs/verification.md)
 
 ---
 
@@ -78,6 +81,7 @@ pnpm test             # canvas-core + 主进程 + 渲染层 全部 Vitest
 pnpm test:e2e         # 构建 Web 包并运行 Playwright（需先 npx playwright install chromium）
 pnpm lint             # ESLint（含 TypeScript 规则）
 pnpm typecheck        # 所有包 tsc --noEmit
+pnpm smoke:electron   # 真实 Electron 运行时冒烟（需先 pnpm build）
 
 pnpm dist             # 构建当前架构的 NSIS 安装包（输出到 apps/desktop/release）
 pnpm --filter @canvas/desktop dist:x64
@@ -257,7 +261,7 @@ Canvas/
 
 ## 已知差异与待办
 
-- 真实 PhotoCraft / 真实模型渠道 / 签名 / 真实 ARM64 设备验收未完成（见 `docs/verification.md`）。
+- CI 已在 `windows-latest`（x64）与 `windows-11-arm`（原生 ARM64）上完成测试、构建与 PE 架构校验，但 **真实 PhotoCraft 联动、真实模型渠道、代码签名、真实 ARM64 设备上的人工 UI 验收与性能实测** 尚未完成（见 `docs/verification.md`）。
 - 内置提示词包为项目原创示例内容（32 条），如有正式提示词清单请替换 `packages/prompt-packs/packs/*.json` 并登记来源。
 - PhotoCraft 会话目录中的 `.psd` 保存结果目前只记录日志、不导入素材库（位图 PNG/JPEG/WebP/TIFF/BMP 支持）；分层 `.pcraft` 往返属于 plan.md §13 的后续演进。
 - 自动更新（Tauri updater 对应物）按计划留到 P1 之后，本期未实现。

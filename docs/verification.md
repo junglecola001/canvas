@@ -24,6 +24,9 @@
 | 前端完整创作流程（提示词 → 生成 → PhotoCraft 子节点/版本/取回/撤销重做 → 文件夹参考连接 → 带参考图生成 → 保存） | Vitest + jsdom + Mock Bridge | `test/renderer/app-flow.test.tsx` |
 | Mock IPC 契约、格式化与 zh-CN 文案资源完整性 | Vitest + jsdom | `test/renderer/mockBridge.test.ts`、`utils.test.ts` |
 | Web 构建产物端到端流程 | Playwright（Chromium，Mock Bridge，2 项通过） | `tests/e2e/specs/canvas.spec.ts`：提示词生成 → PhotoCraft 子节点/版本/取回/撤销重做 → 刷新恢复 → 导出/删除；本地文件夹参考图勾选、连接、带参考图生成 |
+| 真实 Electron 运行时（开发机，x64 模拟） | `pnpm smoke:electron`（Playwright `_electron`） | preload 白名单桥、窗口标题、新建项目、从提示词库添加提示词节点、自动保存、`assets:importBuffer` + `assets:get`（SQLite 登记）、`asset://` 协议加载 sharp 生成的缩略图（`<img>` 加载成功）、关闭并重启后自动恢复项目与节点；全程无页面错误 |
+| GitHub Actions CI（commit `877cae2`） | `quality`、`Windows x64 installer`、`Windows arm64 installer` 全部成功 | 质量关卡在 `windows-latest` 通过（lint / typecheck / 主进程 + 渲染层测试 / Electron 构建 / Playwright）；x64 与原生 `windows-11-arm` 上的 ARM64 构建均生成 NSIS 安装包，`scripts/verify-pe-arch.mjs` 校验解包后的 `Canvas.exe` 为目标架构，并上传 `Canvas-x64-installer`（122.7 MB）与 `Canvas-arm64-installer`（116.4 MB）及 `SHA256SUMS-<arch>.txt` |
+| 本地 NSIS 打包（x64） | `electron-builder --win --x64` | 生成未签名 `Canvas-0.1.0-x64-setup.exe`（129,013,298 字节，SHA-256 `9c530c929d9903ea25c117387a7f27ad3a50b1854de5dad081fc36ce31169d1e`）；`win-unpacked/Canvas.exe` PE machine = x64 |
 
 ## P0 待关闭事项（真实环境）
 
@@ -40,9 +43,9 @@
 ## 发布前待办（P4）
 
 - [ ] **代码签名**：配置 Authenticode 证书，签名主程序、卸载器、NSIS 安装包并加时间戳；在 Release Notes 中说明 SmartScreen 声誉提示。
-- [ ] **x64 真实安装包构建**：在 `windows-latest` 或本机 x64 环境执行 `pnpm --filter @canvas/desktop dist:x64`，安装/卸载/升级验证。
-- [ ] **ARM64 原生安装包构建**：在 `windows-11-arm` 或真实 ARM64 设备执行 `pnpm --filter @canvas/desktop dist:arm64`，确认 `win-unpacked/Canvas.exe` 的 PE machine = `0xAA64`，并做冒烟（`scripts/verify-pe-arch.mjs`）。
-- [ ] **真实 ARM64 设备验收**：本机为 Windows 11 ARM64，但本地依赖以 x64 模拟运行；需在原生 ARM64 安装包上复跑 `pnpm test` 与手工验收场景。
+- [x] **x64 安装包构建**：CI `windows-latest` 与本机均已生成 NSIS 安装包；PE 架构校验通过。安装/卸载/升级的人工验证仍建议在干净的 x64 机器上做一遍。
+- [x] **ARM64 原生安装包构建**：CI `windows-11-arm` 原生 runner 上 `pnpm test`、Electron 构建、`electron-builder --win --arm64` 与 `verify-pe-arch.mjs arm64` 全部通过（`Canvas-arm64-installer` 116.4 MB）。
+- [ ] **真实 ARM64 设备人工验收**：本机为 Windows 11 ARM64，但本地依赖以 x64 模拟运行；CI 的原生 ARM64 runner 已自动化验证构建与测试，仍需在实体 ARM64 设备上安装 `Canvas-0.1.0-arm64-setup.exe` 并走一遍验收场景 1、4、5。
 - [ ] **Windows 专项手测**：中文/空格/长路径、只读文件、文件被占用、文件夹删除与恢复、盘符断开、系统缩放 125%/150%、浅色/深色主题、单实例与双开。
 - [ ] **性能实测**：5,000 张图片文件夹首次索引耗时、300 节点/400 边平移缩放帧率、冷启动到可操作时间、打开 50 节点项目耗时；结果写入版本测试报告并校准 README 中的目标值。
 - [ ] **真实项目包跨机导入**：导出 `.canvas.zip` 在另一台机器导入，确认提示词、节点结构、素材与版本可用，外部文件夹节点显示「需重新授权」。

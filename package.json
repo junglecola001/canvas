@@ -19,6 +19,7 @@
     "test:core": "pnpm --filter @canvas/canvas-core test",
     "test:desktop": "pnpm --filter @canvas/desktop test",
     "test:e2e": "pnpm build:web && pnpm --filter @canvas/e2e test",
+    "smoke:electron": "node tests/e2e/electron-smoke.mjs",
     "dist": "pnpm --filter @canvas/desktop dist",
     "icon": "pnpm --filter @canvas/desktop icon",
     "verify:arch": "node scripts/verify-pe-arch.mjs"
