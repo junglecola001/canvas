@@ -502,7 +502,9 @@ export class FolderService {
         // depth 已经限制了递归层级；这里只需跳过隐藏/临时文件与目录
         ignored: (watchedPath: string) => shouldIgnoreFileName(path.basename(watchedPath))
       });
-      const root = row.path_canonical;
+      // 监听回调里的路径基于传给 chokidar 的 row.path；用它来计算相对路径，
+      // 避免在含 8.3 短名（如 RUNNER~1）的路径上与规范化后的长路径不一致。
+      const root = row.path;
       watcher.on('all', (eventName: string, changedPath: string) => {
         this.handleWatchEvent(row.id, root, eventName, changedPath);
       });
