@@ -16,7 +16,9 @@ asarUnpack:
 extraMetadata:
   main: out/main/index.js
 win:
+  executableName: Canvas
   icon: build/icons/icon.ico
+  legalTrademarks: Canvas
   requestedExecutionLevel: asInvoker
   # 架构由命令行 `--x64` / `--arm64` 决定（CI 矩阵分别在 x64 与 windows-11-arm 原生 runner 上构建）
   target:
@@ -32,5 +34,9 @@ nsis:
   shortcutName: Canvas
   uninstallDisplayName: Canvas
   deleteAppDataOnUninstall: false
+  # 安装器、卸载器与安装向导头部都使用 Canvas 自己的图标，不使用 Electron 默认图标
+  installerIcon: build/icons/icon.ico
+  uninstallerIcon: build/icons/icon.ico
+  installerHeaderIcon: build/icons/icon.ico
   artifactName: Canvas-${version}-${arch}-setup.${ext}
 publish: null

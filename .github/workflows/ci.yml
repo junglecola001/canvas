@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -111,3 +112,49 @@ jobs:
             apps/desktop/release/*.exe
             apps/desktop/release/SHA256SUMS-${{ matrix.arch }}.txt
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [quality, dist]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect release assets and checksums
+        run: |
+          mkdir -p release-assets
+          find artifacts -name '*.exe' -exec cp {} release-assets/ \;
+          find artifacts -name 'SHA256SUMS-*.txt' -exec cp {} release-assets/ \;
+          cd release-assets
+          # 统一生成一份覆盖所有安装包的 SHA256SUMS.txt（同时保留各架构原始校验文件）
+          sha256sum *.exe | tee SHA256SUMS.txt
+          ls -lh
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<'EOF'
+          Canvas 本地优先的 Windows 桌面 AI 图片创作画布（Electron + TypeScript）。
+
+          ## 安装包
+          - `Canvas-*-x64-setup.exe`：Windows 10 22H2+ / Windows 11 x64（x86_64）
+          - `Canvas-*-arm64-setup.exe`：Windows 11 ARM64（原生 ARM64 应用；Windows 11 ARM 通常也可运行 x64 包）
+          - 按用户安装（无需管理员权限），数据保存在 `%LOCALAPPDATA%\Canvas` 与 `%APPDATA%\Canvas`
+          - 校验文件：`SHA256SUMS.txt`（以及各架构的 `SHA256SUMS-x64.txt` / `SHA256SUMS-arm64.txt`）
+
+          ## 说明
+          - 当前为**未签名**构建，Windows SmartScreen 可能提示未知发布者。
+          - PhotoCraft 需另行安装，本安装包不包含 PhotoCraft。
+          - 本版本已通过自动化测试（canvas-core / Electron 主进程 / 渲染层 / Playwright E2E / Electron 运行时冒烟）；真实 PhotoCraft 与真实模型渠道的手测清单见仓库 `docs/verification.md`。
+          EOF
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --title "Canvas $TAG" --notes-file notes.md
+          fi
