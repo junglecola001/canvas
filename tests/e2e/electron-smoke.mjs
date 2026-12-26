@@ -1,3 +1,4 @@
+/* global window, atob, Image */
 // Electron 真实运行时冒烟（本地手动执行，用于验证 preload / IPC / SQLite / CSP 链路）：
 //   node tests/e2e/electron-smoke.mjs
 // 在临时数据目录中启动已构建的 Electron 主进程（apps/desktop/out），验证：
