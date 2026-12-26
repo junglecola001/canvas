@@ -47,6 +47,18 @@
 
 ---
 
+## 下载（GitHub Release）
+
+[`v0.1.0`](https://github.com/junglecola001/canvas/releases/tag/v0.1.0) 提供两个架构的按用户 NSIS 安装包（未签名构建）：
+
+| 文件 | 架构 | 适用系统 |
+|---|---|---|
+| `Canvas-0.1.0-x64-setup.exe` | x64（`x86_64`） | Windows 10 22H2+ / Windows 11 x64 |
+| `Canvas-0.1.0-arm64-setup.exe` | 原生 ARM64（`aarch64`） | Windows 11 ARM64 |
+| `SHA256SUMS.txt` | — | 两个安装包的 SHA-256 校验值 |
+
+应用名、公司名、可执行文件名均为 **Canvas**，主程序（`Canvas.exe`）、安装器、卸载器和安装向导图标统一使用 Canvas 自有图标（`apps/desktop/build/icons/icon.ico`），不使用 Electron 默认图标与名称。
+
 ## 技术栈变更（为什么没有 Rust）
 
 plan.md 原本选择 Tauri 2 + Rust。开发环境没有 Rust/MSVC 工具链，希望直接用一套 TypeScript 完成全部功能，因此按 plan.md §3.2 的备选方案改为 **Electron + TypeScript 主进程**：
