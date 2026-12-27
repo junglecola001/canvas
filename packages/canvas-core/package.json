@@ -1,6 +1,6 @@
 {
   "name": "@canvas/canvas-core",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Canvas 画布文档模型：纯 TypeScript，无 DOM / React / Electron 依赖",
   "type": "module",

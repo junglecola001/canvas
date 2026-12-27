@@ -1,17 +1,15 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
-import { ArrowUp, Check, ChevronLeft, ChevronRight, Eraser, FolderOpen, FolderX, ImageOff, RefreshCw, SquareCheck, Unlink } from 'lucide-react';
+import { ArrowUp, Check, ChevronRight, Eraser, FolderOpen, FolderX, ImageOff, RefreshCw, SquareCheck, Unlink } from 'lucide-react';
 import { resolveGeneratorInputs, type FolderRefNode } from '@canvas/canvas-core';
 import { api, errorMessage } from '../../../lib/ipc';
 import { t } from '../../../i18n';
 import { Badge, Spinner, cn } from '../../../components/primitives';
-import { groupEntriesByDirectory, useFolderPage, useSelectedStatus } from '../../folders/useFolderEntries';
+import { useAllFolderEntries, useSelectedStatus } from '../../folders/useFolderEntries';
 import { useLibraryStore } from '../../../stores/library';
 import { useUiStore } from '../../../stores/ui';
 import { useWorkspaceStore } from '../../../stores/workspace';
 import type { CanvasRFNode } from './types';
-
-const PAGE_SIZE = 24;
 
 /** 文件夹参考图节点：绑定已注册的本地文件夹，勾选集合存入节点 selectedPaths。 */
 export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, selected }: NodeProps<CanvasRFNode>) {
@@ -20,30 +18,21 @@ export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, sel
   const updateNodeData = useWorkspaceStore((state) => state.updateNodeData);
   const folders = useLibraryStore((state) => state.folders);
   const folder = folders.find((item) => item.id === node.data.folderId);
-  const [page, setPage] = useState(1);
   const [currentDir, setCurrentDir] = useState('');
   const [rescanning, setRescanning] = useState(false);
   const effectiveFolderId = folder && folder.status !== 'unavailable' ? folder.id : null;
-  // 根目录读取全部条目并按子文件夹分组（兼容旧的勾选/全选）；进入子文件夹后只显示当前层
-  const browseDir = currentDir === '' ? undefined : currentDir;
-  const { data: pageData, loading, error } = useFolderPage(effectiveFolderId, page, PAGE_SIZE, '', browseDir);
+  // 始终按目录层浏览：主界面只显示当前层的直属图片和子文件夹入口，子文件夹内的图片不会平铺到上层。
+  const { data: pageData, loading, error } = useAllFolderEntries(effectiveFolderId, '', currentDir);
   const selectedStatus = useSelectedStatus(folder ? folder.id : null, node.data.selectedPaths);
   const selectedSet = useMemo(() => new Set(node.data.selectedPaths), [node.data.selectedPaths]);
-  const totalPages = Math.max(1, Math.ceil((pageData?.total ?? folder?.entryCount ?? 0) / PAGE_SIZE));
   const directories = pageData?.directories ?? [];
-  const groups = useMemo(() => groupEntriesByDirectory(pageData?.items ?? []), [pageData?.items]);
   const breadcrumb = useMemo(() => {
     const parts = currentDir.split('/').filter(Boolean);
     return parts.map((name, index) => ({ name, relPath: parts.slice(0, index + 1).join('/') }));
   }, [currentDir]);
 
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
-
   const enterDir = (dir: string) => {
     setCurrentDir(dir);
-    setPage(1);
   };
 
   const setSelectedPaths = (next: string[]) => updateNodeData(id, 'folder-ref', (current) => ({ ...current, selectedPaths: next }), '选择参考图');
@@ -53,7 +42,7 @@ export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, sel
     else setSelectedPaths([...node.data.selectedPaths, relPath]);
   };
 
-  const selectAllPage = () => {
+  const selectAllInDir = () => {
     const paths = (pageData?.items ?? []).filter((item) => item.status === 'ok').map((item) => item.relPath);
     const existing = new Set(node.data.selectedPaths);
     setSelectedPaths([...node.data.selectedPaths, ...paths.filter((path) => !existing.has(path))]);
@@ -84,7 +73,6 @@ export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, sel
   const rebind = (folderId: string) => {
     if (!folderId) return;
     updateNodeData(id, 'folder-ref', () => ({ folderId, selectedPaths: [], recursive: false }), '更换文件夹');
-    setPage(1);
     setCurrentDir('');
   };
 
@@ -153,7 +141,7 @@ export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, sel
           <span className="truncate">{folder?.name ?? t('node.folder.type')}</span>
           {folder && (
             <Badge tone="neutral" className="ml-auto flex-none">
-              {pageData?.total ?? folder.entryCount}
+              {folder.entryCount}
             </Badge>
           )}
         </div>
@@ -237,7 +225,7 @@ export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, sel
                   ))}
                 </div>
               )}
-              <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+              <div className="thin-scroll nodrag nowheel min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="folder-ref-scroll">
                 {loading && !pageData ? (
                   <div className="flex h-full items-center justify-center text-ink3">
                     <Spinner size={18} />
@@ -248,35 +236,6 @@ export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, sel
                   <div className="flex h-full flex-col items-center justify-center gap-1 text-center text-[11.5px] text-ink3">
                     <ImageOff className="h-4 w-4" />
                     {pageData && pageData.total === 0 ? t('node.folder.empty') : t('node.folder.loading')}
-                  </div>
-                ) : currentDir === '' ? (
-                  <div className="nodrag flex flex-col gap-2">
-                    {groups.length > 0 && !(groups.length === 1 && groups[0]?.dir === '') && (
-                      <div className="flex flex-col gap-1.5">
-                        {groups.map((group) => (
-                          <button
-                            key={group.dir || '__root__'}
-                            type="button"
-                            aria-label={group.dir ? (group.dir.split('/').pop() ?? group.dir) : (folder.name ?? t('node.folder.root'))}
-                            title={group.dir ? t('node.folder.enterFolder', { name: group.dir }) : t('node.folder.root')}
-                            className="flex items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[11px] font-medium text-ink2 hover:bg-panel2 hover:text-ink"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              if (group.dir) enterDir(group.dir);
-                            }}
-                          >
-                            <FolderOpen className="h-3.5 w-3.5 flex-none text-[color:var(--node-folder)]" />
-                            <span className="truncate">{group.dir || t('node.folder.root')}</span>
-                            <span className="ml-auto flex-none text-[10px] font-normal text-ink3">{group.items.length}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {groups.map((group) => (
-                      <div key={group.dir || '__root__'} className="flex flex-col gap-1">
-                        <div className="thumb-grid">{group.items.map(renderThumb)}</div>
-                      </div>
-                    ))}
                   </div>
                 ) : (
                   <div className="nodrag flex flex-col gap-2">
@@ -317,24 +276,16 @@ export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, sel
 
               <div className="flex flex-none items-center justify-between gap-2 text-[11px] text-ink3">
                 <span>{t('node.folder.selectedCount', { count: node.data.selectedPaths.length })}</span>
-                <div className="flex items-center gap-0.5">
-                  <button type="button" className="node-icon-btn nodrag h-6 w-6 disabled:opacity-30" aria-label="上一页" disabled={page <= 1} onClick={(event) => { event.stopPropagation(); setPage((value) => Math.max(1, value - 1)); }}>
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                  </button>
-                  <span className="min-w-[34px] text-center tabular-nums">{t('node.folder.page', { page, pages: totalPages })}</span>
-                  <button type="button" className="node-icon-btn nodrag h-6 w-6 disabled:opacity-30" aria-label="下一页" disabled={page >= totalPages} onClick={(event) => { event.stopPropagation(); setPage((value) => Math.min(totalPages, value + 1)); }}>
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                <span className="truncate text-right">{currentDir ? currentDir.split('/').pop() : folder.name}</span>
               </div>
             </>
           )}
         </div>
 
         <div className="flex flex-none flex-wrap items-center gap-1 border-t border-line px-2 py-1.5">
-          <button type="button" className="nodrag inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-ink2 hover:bg-panel2 hover:text-ink disabled:pointer-events-none disabled:opacity-40" disabled={!pageData || items.length === 0} onClick={(event) => { event.stopPropagation(); selectAllPage(); }}>
+          <button type="button" className="nodrag inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-ink2 hover:bg-panel2 hover:text-ink disabled:pointer-events-none disabled:opacity-40" disabled={!pageData || items.length === 0} onClick={(event) => { event.stopPropagation(); selectAllInDir(); }}>
             <SquareCheck className="h-3.5 w-3.5" />
-            {t('node.folder.selectAllPage')}
+            {t('node.folder.selectAllInDir')}
           </button>
           <button type="button" className="nodrag inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-ink2 hover:bg-panel2 hover:text-ink disabled:pointer-events-none disabled:opacity-40" disabled={node.data.selectedPaths.length === 0} onClick={(event) => { event.stopPropagation(); clearSelection(); }}>
             <Eraser className="h-3.5 w-3.5" />

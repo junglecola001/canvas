@@ -81,16 +81,17 @@ describe('边栏宽度、输出文件夹与子文件夹分类', () => {
     });
     await user.click(within(dialog).getByRole('button', { name: '关闭' }));
 
-    // 本地文件夹：根目录按子文件夹分组展示
+    // 本地文件夹：根目录只展示子文件夹入口，子文件夹内的照片不放在主界面
     const header = screen.getByRole('banner');
     await user.click(within(header).getByRole('button', { name: '本地文件夹' }));
     const leftPanel = screen.getByRole('complementary', { name: '本地文件夹' });
     await user.click(within(leftPanel).getAllByRole('button', { name: '添加文件夹' })[0]!);
     await waitFor(() => expect(within(leftPanel).getByTestId('folder-grid')).toBeInTheDocument());
-    expect(within(leftPanel).getByAltText('coat-01.jpg')).toBeInTheDocument();
-    expect(within(leftPanel).getAllByText('looks').length).toBeGreaterThan(0);
+    await waitFor(() => expect(within(leftPanel).getByTestId('folder-dirs')).toBeInTheDocument());
+    expect(within(leftPanel).queryByAltText('coat-01.jpg')).not.toBeInTheDocument();
+    expect(within(leftPanel).queryByAltText('street-01.webp')).not.toBeInTheDocument();
 
-    // 点击子文件夹分组进入该文件夹，仅显示该子文件夹的图片
+    // 点击子文件夹进入该文件夹，仅显示该子文件夹的图片
     await user.click(within(leftPanel).getByRole('button', { name: 'looks' }));
     await waitFor(() => expect(within(leftPanel).getByAltText('coat-01.jpg')).toBeInTheDocument());
     expect(within(leftPanel).queryByAltText('street-01.webp')).not.toBeInTheDocument();

@@ -35,6 +35,51 @@ export function useFolderPage(folderId: string | null | undefined, page: number,
   return state;
 }
 
+const ALL_ENTRIES_PAGE_SIZE = 500;
+
+/**
+ * 一次性读取某个目录下的全部图片（自动拉取后续分页），用于不分页的参考图选择器。
+ * 目录视图仍按资源管理器方式：只返回当前层直接图片，子文件夹作为目录项单独返回。
+ */
+export function useAllFolderEntries(folderId: string | null | undefined, query = '', dir?: string): FolderPageState {
+  const revision = useLibraryStore((state) => (folderId ? (state.folderRevision[folderId] ?? 0) : 0));
+  const [state, setState] = useState<FolderPageState>({ loading: Boolean(folderId), error: null, data: null });
+  useEffect(() => {
+    if (!folderId) {
+      setState({ loading: false, error: null, data: null });
+      return;
+    }
+    let cancelled = false;
+    setState((prev) => ({ ...prev, loading: true }));
+    void (async () => {
+      try {
+        const requestPage = (page: number) =>
+          api.foldersEntries({
+            folderId,
+            page,
+            pageSize: ALL_ENTRIES_PAGE_SIZE,
+            query,
+            ...(dir !== undefined ? { dir } : {})
+          });
+        const first = await requestPage(1);
+        let items = first.items;
+        const totalPages = Math.max(1, Math.ceil(first.total / ALL_ENTRIES_PAGE_SIZE));
+        if (totalPages > 1) {
+          const rest = await Promise.all(Array.from({ length: totalPages - 1 }, (_, index) => requestPage(index + 2)));
+          for (const page of rest) items = items.concat(page.items);
+        }
+        if (!cancelled) setState({ loading: false, error: null, data: { ...first, items, page: 1 } });
+      } catch (error) {
+        if (!cancelled) setState({ loading: false, error: errorMessage(error), data: null });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [folderId, query, dir, revision]);
+  return state;
+}
+
 /** 把旧的扁平条目按所在子文件夹分组，用于根目录“按子文件夹分类”视图。 */
 export function groupEntriesByDirectory<T extends { relPath: string }>(entries: T[]): Array<{ dir: string; items: T[] }> {
   const groups = new Map<string, T[]>();

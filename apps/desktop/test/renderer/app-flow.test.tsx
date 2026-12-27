@@ -141,10 +141,19 @@ describe('App 完整创作流程（Mock Bridge）', () => {
       expect(folderNode.type === 'folder-ref' && folderNode.data.selectedPaths).toEqual([]);
       expect(folderNode.type === 'folder-ref' && folderNode.data.folderId).toMatch(/^fld_mock_/);
 
+      // 文件夹节点主界面只展示子文件夹入口，子文件夹内的照片需进入后显示；滚轮区带 nowheel 防止缩放画布
+      const folderNodeEl = document.querySelector(`.react-flow__node[data-id="${folderNode.id}"]`) as HTMLElement;
+      expect(folderNodeEl).not.toBeNull();
+      const scrollArea = within(folderNodeEl).getByTestId('folder-ref-scroll');
+      expect(scrollArea).toHaveClass('nowheel');
+      expect(within(folderNodeEl).queryByRole('button', { name: 'looks/coat-01.jpg' })).not.toBeInTheDocument();
+      expect(within(folderNodeEl).queryByText('上一页')).not.toBeInTheDocument();
+      await user.click(await within(folderNodeEl).findByRole('button', { name: 'looks' }));
+
       // 在文件夹节点里勾选两张图片
-      const firstThumb = await screen.findByRole('button', { name: 'looks/coat-01.jpg' });
+      const firstThumb = await within(folderNodeEl).findByRole('button', { name: 'looks/coat-01.jpg' });
       await user.click(firstThumb);
-      await user.click(screen.getByRole('button', { name: 'looks/coat-02.jpg' }));
+      await user.click(within(folderNodeEl).getByRole('button', { name: 'looks/coat-02.jpg' }));
       await waitFor(() => {
         const node = useWorkspaceStore.getState().doc!.nodes.find((item) => item.id === folderNode.id) as { data: { selectedPaths: string[] } };
         expect(node.data.selectedPaths).toEqual(['looks/coat-01.jpg', 'looks/coat-02.jpg']);

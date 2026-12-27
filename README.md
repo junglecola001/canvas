@@ -49,15 +49,15 @@
 
 ## 下载（GitHub Release）
 
-[`v0.2.0`](https://github.com/junglecola001/canvas/releases/tag/v0.2.0) 提供两个架构的按用户 NSIS 安装包（未签名构建）：
+[`v0.2.1`](https://github.com/junglecola001/canvas/releases/tag/v0.2.1) 提供两个架构的按用户 NSIS 安装包（未签名构建）：
 
 | 文件 | 架构 | 适用系统 |
 |---|---|---|
-| `Canvas-0.2.0-x64-setup.exe` | x64（`x86_64`） | Windows 10 22H2+ / Windows 11 x64 |
-| `Canvas-0.2.0-arm64-setup.exe` | 原生 ARM64（`aarch64`） | Windows 11 ARM64 |
+| `Canvas-0.2.1-x64-setup.exe` | x64（`x86_64`） | Windows 10 22H2+ / Windows 11 x64 |
+| `Canvas-0.2.1-arm64-setup.exe` | 原生 ARM64（`aarch64`） | Windows 11 ARM64 |
 | `SHA256SUMS.txt` | — | 两个安装包的 SHA-256 校验值 |
 
-v0.2.0 主要更新：存储清理与备份/日志/缓存自动回收；参考图文件夹按子文件夹分类浏览；左右边栏宽度可拖拽调整；生成图片保存到设置中选择的文件夹，PhotoCraft 修改写回同一源文件。
+v0.2.1 主要更新：光标在参考图格子上方时滚轮滚动参考图列表且不再缩放画布；参考图选择取消分页；改进子文件夹展示，子文件夹内的照片只在进入子文件夹后显示，不再平铺在主界面。
 
 应用名、公司名、可执行文件名均为 **Canvas**，主程序（`Canvas.exe`）、安装器、卸载器和安装向导图标统一使用 Canvas 自有图标（`apps/desktop/build/icons/icon.ico`），不使用 Electron 默认图标与名称。
 

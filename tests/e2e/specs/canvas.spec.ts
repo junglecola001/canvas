@@ -104,10 +104,12 @@ test('本地文件夹参考图：添加文件夹、勾选图片、连接生成�
   await leftPanel.getByRole('button', { name: '添加文件夹' }).first().click();
   await expect(leftPanel.getByTestId('folder-grid')).toBeVisible();
   await expect(leftPanel.getByRole('button', { name: '添加到画布' })).toBeEnabled();
+  await expect(leftPanel.getByAltText('coat-01.jpg')).toHaveCount(0);
   await leftPanel.getByRole('button', { name: '添加到画布' }).click();
   await expect(nodes).toHaveCount(2);
 
-  // 双击面板缩略图 → 创建单张本地文件夹图片节点（引用同一个本地文件）
+  // 进入子文件夹后双击面板缩略图 → 创建单张本地文件夹图片节点（引用同一个本地文件）
+  await leftPanel.getByRole('button', { name: 'looks' }).click();
   await leftPanel.getByAltText('coat-01.jpg').dblclick();
   await expect(nodes).toHaveCount(3);
   const localImageNode = page.locator('.react-flow__node[data-id]').filter({ hasText: '本地文件夹' });
@@ -118,8 +120,9 @@ test('本地文件夹参考图：添加文件夹、勾选图片、连接生成�
   await page.getByRole('button', { name: '适应内容' }).click();
   await page.waitForTimeout(400);
 
-  // 在文件夹节点里勾选两张图片
+  // 在文件夹节点里进入子文件夹并勾选两张图片
   const folderNode = page.locator('.react-flow__node[data-id]').filter({ hasText: 'looks' }).first();
+  await folderNode.getByRole('button', { name: 'looks' }).click();
   await folderNode.getByRole('button', { name: 'looks/coat-01.jpg' }).click();
   await folderNode.getByRole('button', { name: 'looks/coat-02.jpg' }).click();
   await expect(folderNode.getByText('已选 2 张')).toBeVisible();
@@ -140,9 +143,9 @@ test('本地文件夹参考图：添加文件夹、勾选图片、连接生成�
   await expect(nodes).toHaveCount(4, { timeout: 10_000 });
   await expect(page.locator('.react-flow__node[data-id]').filter({ hasText: '生成结果' })).toHaveCount(1);
 
-  // 文件夹节点失效项展示：mock 中无法直接删除文件，这里验证“清空/全选当前页”交互
+  // 文件夹节点交互：mock 中无法直接删除文件，这里验证“清空/全选当前文件夹”交互
   await folderNode.getByRole('button', { name: '清空' }).click();
   await expect(folderNode.getByText('已选 0 张')).toBeVisible();
-  await folderNode.getByRole('button', { name: '全选当前页' }).click();
-  await expect(folderNode.getByText('已选 8 张')).toBeVisible();
+  await folderNode.getByRole('button', { name: '全选当前文件夹' }).click();
+  await expect(folderNode.getByText('已选 4 张')).toBeVisible();
 });

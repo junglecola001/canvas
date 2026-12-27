@@ -8,7 +8,7 @@ import { Badge, Button, IconButton, Spinner, cn } from '../../components/primiti
 import { useLibraryStore } from '../../stores/library';
 import { useUiStore } from '../../stores/ui';
 import { useWorkspaceStore } from '../../stores/workspace';
-import { groupEntriesByDirectory, useFolderPage } from './useFolderEntries';
+import { useFolderPage } from './useFolderEntries';
 
 const PANEL_PAGE_SIZE = 48;
 
@@ -34,17 +34,13 @@ export function FolderPanel() {
   const selectedFolder = folders.find((folder) => folder.id === selectedFolderId) ?? null;
   const effectiveId = selectedFolder ? selectedFolder.id : null;
   const active = effectiveId !== null && selectedFolder?.status !== 'unavailable';
-  // 根目录先按旧的扁平结果读取并分组（类似资源管理器按子文件夹分类）；进入子文件夹后只读当前层。
-  const browseDir = currentDir === '' ? undefined : currentDir;
-  const { data: pageData, loading, error } = useFolderPage(active ? effectiveId : null, page, PANEL_PAGE_SIZE, query, browseDir);
+  // 始终按目录层读取：主界面只显示当前层直属图片和子文件夹入口，子文件夹内的图片仅在进入后显示。
+  const { data: pageData, loading, error } = useFolderPage(active ? effectiveId : null, page, PANEL_PAGE_SIZE, query, currentDir);
   const items = pageData?.items ?? [];
   const directories = pageData?.directories ?? [];
   const totalPages = Math.max(1, Math.ceil((pageData?.total ?? 0) / PANEL_PAGE_SIZE));
   const progress = effectiveId ? scanProgress[effectiveId] : undefined;
   const scanning = selectedFolder?.status === 'scanning' || progress?.done === false;
-  const searching = query.trim().length > 0;
-  const groupedRoot = currentDir === '' && !searching;
-  const groups = useMemo(() => groupEntriesByDirectory(items), [items]);
 
   useEffect(() => {
     setPage(1);
@@ -345,7 +341,7 @@ export function FolderPanel() {
             ) : (
               <>
                 <div className="flex flex-col gap-3" data-testid="folder-grid">
-                  {!groupedRoot && directories.length > 0 && (
+                  {directories.length > 0 && (
                     <div className="grid grid-cols-3 gap-2" data-testid="folder-dirs">
                       {directories.map((dir) => (
                         <button
@@ -363,28 +359,7 @@ export function FolderPanel() {
                       ))}
                     </div>
                   )}
-                  {groupedRoot ? (
-                    groups.length === 0 ? null : (
-                      groups.map((group) => (
-                        <div key={group.dir || '__root__'} className="flex flex-col gap-1.5">
-                          <button
-                            type="button"
-                            aria-label={group.dir ? (group.dir.split('/').pop() ?? group.dir) : selectedFolder.name}
-                            title={group.dir ? t('folders.enterFolder', { name: group.dir }) : selectedFolder.name}
-                            className="focus-ring flex items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[11.5px] font-medium text-ink2 hover:bg-panel2 hover:text-ink"
-                            onClick={() => enterDir(group.dir)}
-                          >
-                            <FolderOpen className="h-3.5 w-3.5 flex-none text-[color:var(--node-folder)]" />
-                            <span className="truncate">{group.dir || t('folders.root')}</span>
-                            <span className="flex-none text-[10.5px] font-normal text-ink3">{group.items.length}</span>
-                          </button>
-                          <div className="grid grid-cols-3 gap-2">{group.items.map(renderEntry)}</div>
-                        </div>
-                      ))
-                    )
-                  ) : (
-                    <div className="grid grid-cols-3 gap-2">{items.map(renderEntry)}</div>
-                  )}
+                  {items.length > 0 && <div className="grid grid-cols-3 gap-2">{items.map(renderEntry)}</div>}
                 </div>
                 <div className="mt-2 text-center text-[10.5px] text-ink3">{t('folders.doubleClickHint')}</div>
               </>
