@@ -314,6 +314,59 @@ describe('PhotoCraftService 受管实例链路', () => {
     }
   }, 30_000);
 
+  it('源文件位于输出文件夹时：读取该源文件编辑，并把 PhotoCraft 修改写回同一源文件', async () => {
+    const fake = makeFakePhotoCraft({ mode: 'managed' });
+    const ws = createTestWorkspace({ watchPhotocraft: true, photoCraft: { detect: fake.detect, spawnImpl: fake.spawnImpl, waitForInstanceMs: 4000 } });
+    fake.handoffDir = ws.ctx.paths.handoffDir;
+    try {
+      const original = await makePng(50, 40);
+      const sourceFile = path.join(ws.dir, 'output', 'generated-1.png');
+      mkdirSync(path.dirname(sourceFile), { recursive: true });
+      writeFileSync(sourceFile, original);
+      const asset = await ws.ctx.assets.ingestBytes(original, { sourceKind: 'generated', originalName: 'generated-1.png' });
+      ws.ctx.assets.setSourcePath(asset.id, sourceFile);
+
+      const result = await ws.ctx.photocraft.beginEdit({
+        projectId: 'prj_src',
+        sourceNodeId: 'n_src_1',
+        source: { kind: 'asset', assetId: asset.id }
+      });
+      expect(result.session.sourceFile).toBe(sourceFile);
+      const sessionId = result.session.id;
+      const handoffSource = path.join(ws.ctx.paths.handoffDir, 'sessions', sessionId, 'source.png');
+      expect(readFileSync(handoffSource).equals(original)).toBe(true);
+
+      // 模拟 PhotoCraft 先改 handoff 中的工作文件并保存
+      await sleep(400);
+      const edited = await makeGradientPng(60, 45, 11);
+      writeFileSync(handoffSource, edited);
+      const event = await ws.events.waitFor<PhotoCraftVersionEvent>(EV.photocraftVersion, (payload) => payload.session.id === sessionId, 10_000);
+      // 修改写回用户输出文件夹中的源文件，且新版本素材继续指向该源文件
+      expect(readFileSync(sourceFile).equals(edited)).toBe(true);
+      expect(ws.ctx.assets.get(event.version.assetId)?.sourcePath).toBe(sourceFile);
+
+      // 用户再次编辑：读取的是已经更新的源文件，而不是素材库中的旧字节
+      const updatedBytes = await makeGradientPng(70, 50, 13);
+      writeFileSync(sourceFile, updatedBytes);
+      fake.controller.activeDocPath = null;
+      const second = await ws.ctx.photocraft.beginEdit({
+        projectId: 'prj_src',
+        sourceNodeId: 'n_src_2',
+        source: { kind: 'asset', assetId: event.version.assetId }
+      });
+      expect(second.session.sourceFile).toBe(sourceFile);
+      const secondHandoff = path.join(ws.ctx.paths.handoffDir, 'sessions', second.session.id, 'source.png');
+      const { convertToPng } = await import('../../src/main/assets/imageCodec');
+      const expectedPng = await convertToPng(updatedBytes);
+      expect(readFileSync(secondHandoff).equals(expectedPng.bytes)).toBe(true);
+      const secondAsset = ws.ctx.assets.get(event.version.assetId);
+      expect(secondAsset?.sourcePath).toBe(sourceFile);
+    } finally {
+      await fake.cleanup();
+      ws.cleanup();
+    }
+  }, 30_000);
+
   it('同一个受管实例服务多个会话，不重复启动受管进程', async () => {
     const fake = makeFakePhotoCraft({ mode: 'managed' });
     const ws = createTestWorkspace({ photoCraft: { detect: fake.detect, spawnImpl: fake.spawnImpl, waitForInstanceMs: 4000 } });

@@ -427,6 +427,21 @@ function GeneralSettings() {
     void useLibraryStore.getState().updateConfig({ theme: mode });
   };
 
+  const chooseOutputDir = async () => {
+    try {
+      const dir = await api.chooseDirectory(t('settings.general.outputDir'));
+      if (!dir) return;
+      await useLibraryStore.getState().updateConfig({ outputDir: dir });
+      toast(t('settings.general.outputDirSaved'), 'success');
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    }
+  };
+
+  const clearOutputDir = async () => {
+    await useLibraryStore.getState().updateConfig({ outputDir: null });
+  };
+
   const runGc = async () => {
     setGcBusy(true);
     try {
@@ -469,6 +484,39 @@ function GeneralSettings() {
               {t(option.labelKey)}
             </button>
           ))}
+        </div>
+      </Field>
+
+      <Field label={t('settings.general.outputDir')} hint={t('settings.general.outputDirHint')}>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="input-base flex min-w-[220px] flex-1 items-center truncate font-mono text-[11px] text-ink2" title={config.outputDir ?? ''}>
+            {config.outputDir ?? t('settings.general.outputDirPlaceholder')}
+          </div>
+          <Button
+            size="sm"
+            variant="primary"
+            aria-label={t('settings.general.chooseOutputDir')}
+            icon={<FolderOpen className="h-3 w-3" />}
+            onClick={() => void chooseOutputDir()}
+          >
+            {t('settings.general.chooseOutputDir')}
+          </Button>
+          {config.outputDir && (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label={t('settings.general.openOutputDir')}
+                disabled={!info.isElectron}
+                onClick={() => openPath(config.outputDir as string)}
+              >
+                {t('settings.general.openOutputDir')}
+              </Button>
+              <Button size="sm" variant="ghost" aria-label={t('settings.general.clearOutputDir')} onClick={() => void clearOutputDir()}>
+                {t('settings.general.clearOutputDir')}
+              </Button>
+            </>
+          )}
         </div>
       </Field>
 

@@ -104,12 +104,23 @@ export interface AppInfo {
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
+export const PANEL_WIDTH_LIMITS = {
+  left: { min: 240, max: 640, default: 336 },
+  inspector: { min: 260, max: 640, default: 312 }
+} as const;
+
 export interface Config {
   theme: ThemeMode;
   language: 'zh-CN';
   photoCraftPath: string | null;
+  /** 生成图片的输出文件夹；选择后生成结果会另存到该目录，PhotoCraft 修改也会写回源文件。 */
+  outputDir: string | null;
   retentionDays: number;
   concurrency: number;
+  /** 左侧栏宽度（px）。 */
+  leftPanelWidth: number;
+  /** 右侧检查器宽度（px）。 */
+  inspectorWidth: number;
   lastProjectId: string | null;
   lastGeneration: { providerId: string | null; model: string; size: string; n: number };
   window: { width: number; height: number };
@@ -204,6 +215,8 @@ export interface AssetRecord {
   bytes: number;
   originalName: string | null;
   sourceKind: AssetSourceKind;
+  /** 用户输出文件夹中的源文件路径（生成结果保存后记录，PhotoCraft 修改会写回该文件）。 */
+  sourcePath: string | null;
   createdAt: string;
   url: string;
   thumbUrl: string;
@@ -236,6 +249,13 @@ export interface GcResult {
   freedBytes: number;
   keptReferenced: number;
   keptRecent: number;
+  /** 以下为存储清理附带释放的空间与数量（向后兼容，可选）。 */
+  deletedBackups?: number;
+  deletedThumbs?: number;
+  deletedTempFiles?: number;
+  deletedHandoffDirs?: number;
+  deletedLogs?: number;
+  cleanupFreedBytes?: number;
 }
 
 // ---------- folders ----------
@@ -271,8 +291,20 @@ export interface FolderEntry {
   fileUrl: string;
 }
 
+export interface FolderDirectory {
+  /** 相对根目录的子文件夹路径（正斜杠）。 */
+  relPath: string;
+  name: string;
+  /** 该子文件夹（含更深层）下的图片数量。 */
+  imageCount: number;
+}
+
 export interface FolderPage {
   items: FolderEntry[];
+  /** 当前作用域下的直接子文件夹。 */
+  directories: FolderDirectory[];
+  /** 当前浏览的相对目录（默认根目录 ''）。 */
+  dir: string;
   total: number;
   page: number;
   pageSize: number;
@@ -284,6 +316,8 @@ export interface FolderEntriesInput {
   page?: number;
   pageSize?: number;
   query?: string;
+  /** 目录导航：'' 表示根目录只返回直接文件；省略时保持旧的扁平返回全部条目。 */
+  dir?: string;
 }
 
 export interface FolderAddInput {
@@ -463,6 +497,8 @@ export interface GenerationOutput {
   bytes: number;
   url: string;
   thumbUrl: string;
+  /** 如果已在设置中选择输出文件夹，则为写入该文件夹后的文件路径。 */
+  savedPath?: string | null;
 }
 
 export interface GenerationJob {
@@ -510,6 +546,8 @@ export interface PhotoCraftSession {
   resultNodeId: string | null;
   sourceAssetId: string | null;
   sourceLabel: string | null;
+  /** 需要写回的用户源文件路径（生成结果保存在输出文件夹时）。 */
+  sourceFile: string | null;
   handoffRelDir: string;
   status: PhotoCraftSessionStatus;
   mode: 'managed' | 'degraded';

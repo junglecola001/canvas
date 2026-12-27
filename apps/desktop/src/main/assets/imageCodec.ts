@@ -262,3 +262,20 @@ export async function convertToPng(bytes: Uint8Array): Promise<{ bytes: Buffer; 
   const { data, info } = await image.png({ compressionLevel: 6 }).toBuffer({ resolveWithObject: true });
   return { bytes: data, width: info.width, height: info.height };
 }
+
+/**
+ * 把图片字节编码为目标扩展名对应的格式（用于 PhotoCraft 写回用户源文件时保持原扩展名）。
+ * 如果字节本身已经是目标格式，直接原样返回，避免不必要的重编码与画质损失。
+ */
+export async function convertImageToExtension(bytes: Uint8Array, ext: string): Promise<Buffer> {
+  const normalized = ext.toLowerCase().replace(/^\./, '');
+  const buf = Buffer.from(bytes);
+  if (normalized === 'png' && buf.length >= 8 && buf.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return buf;
+  if ((normalized === 'jpg' || normalized === 'jpeg') && buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xd8) return buf;
+  if (normalized === 'webp' && buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return buf;
+  if (normalized === 'gif' && buf.length >= 6 && buf.subarray(0, 3).toString('ascii') === 'GIF') return buf;
+  const image = await openImageForSharp(buf, { autoOrient: true });
+  if (normalized === 'jpg' || normalized === 'jpeg') return image.jpeg({ quality: 92 }).toBuffer();
+  if (normalized === 'webp') return image.webp({ quality: 90 }).toBuffer();
+  return image.png({ compressionLevel: 6 }).toBuffer();
+}

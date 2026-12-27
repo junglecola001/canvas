@@ -10,6 +10,7 @@ import { makeId } from '../ids';
 import type { Logger } from '../logger';
 import type { ProviderService } from '../providers/providerService';
 import { generateWithOpenAiCompatible, ProviderError, type ProviderReferenceInput } from './openaiProvider';
+import { saveGeneratedOutput } from './outputFolder';
 
 interface SnapshotRef {
   assetId: string;
@@ -32,6 +33,7 @@ interface StoredOutput {
   width: number;
   height: number;
   bytes: number;
+  savedPath?: string | null;
 }
 
 interface JobRow {
@@ -57,6 +59,7 @@ export interface GenerationServiceDeps {
   events: EventSink;
   logger?: Logger;
   getConcurrency?: () => number;
+  getOutputDir?: () => string | null;
   now?: () => Date;
   providerImpl?: typeof generateWithOpenAiCompatible;
   /** 启动时自动恢复 queued 任务（默认 true） */
@@ -121,6 +124,7 @@ export class GenerationService {
     const outputsRows = parseJson<StoredOutput[]>(row.outputs_json, []);
     const outputs: GenerationOutput[] = outputsRows.map((output) => ({
       ...output,
+      savedPath: output.savedPath ?? null,
       url: assetUrl(output.assetId),
       thumbUrl: assetThumbUrl(output.assetId)
     }));
@@ -160,7 +164,8 @@ export class GenerationService {
         mime: output.mime,
         width: output.width,
         height: output.height,
-        bytes: output.bytes
+        bytes: output.bytes,
+        savedPath: output.savedPath ?? null
       }))
     );
     this.deps.db
@@ -448,6 +453,7 @@ export class GenerationService {
       }
 
       const outputs: GenerationOutput[] = [];
+      const outputDir = this.deps.getOutputDir?.()?.trim() || null;
       for (let index = 0; index < results.length; index += 1) {
         const result = results[index] as { bytes: Uint8Array };
         try {
@@ -455,6 +461,28 @@ export class GenerationService {
             sourceKind: 'generated',
             originalName: `generated-${index + 1}.png`
           });
+          let savedPath: string | null = null;
+          if (outputDir) {
+            try {
+              const ext = this.deps.assets.getRow(asset.id)?.ext;
+              savedPath = await saveGeneratedOutput({
+                dir: outputDir,
+                bytes: result.bytes,
+                ext,
+                mime: asset.mime,
+                jobId,
+                index,
+                now: this.now()
+              });
+              this.deps.assets.setSourcePath(asset.id, savedPath);
+            } catch (error) {
+              this.deps.logger?.warn('generation.output_save_failed', {
+                jobId,
+                index,
+                message: error instanceof Error ? error.message : String(error)
+              });
+            }
+          }
           outputs.push({
             assetId: asset.id,
             mime: asset.mime,
@@ -462,7 +490,8 @@ export class GenerationService {
             height: asset.height,
             bytes: asset.bytes,
             url: asset.url,
-            thumbUrl: asset.thumbUrl
+            thumbUrl: asset.thumbUrl,
+            savedPath
           });
         } catch (error) {
           this.deps.logger?.warn('generation.output_ingest_failed', {

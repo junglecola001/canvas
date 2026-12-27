@@ -10,7 +10,7 @@ export interface FolderPageState {
 }
 
 /** 分页读取文件夹条目；同一文件夹的监听事件会通过 folderRevision 触发自动重新拉取。 */
-export function useFolderPage(folderId: string | null | undefined, page: number, pageSize: number, query = ''): FolderPageState {
+export function useFolderPage(folderId: string | null | undefined, page: number, pageSize: number, query = '', dir?: string): FolderPageState {
   const revision = useLibraryStore((state) => (folderId ? (state.folderRevision[folderId] ?? 0) : 0));
   const [state, setState] = useState<FolderPageState>({ loading: Boolean(folderId), error: null, data: null });
   useEffect(() => {
@@ -21,7 +21,7 @@ export function useFolderPage(folderId: string | null | undefined, page: number,
     let cancelled = false;
     setState((prev) => ({ ...prev, loading: true }));
     api
-      .foldersEntries({ folderId, page, pageSize, query })
+      .foldersEntries({ folderId, page, pageSize, query, ...(dir !== undefined ? { dir } : {}) })
       .then((data) => {
         if (!cancelled) setState({ loading: false, error: null, data });
       })
@@ -31,8 +31,23 @@ export function useFolderPage(folderId: string | null | undefined, page: number,
     return () => {
       cancelled = true;
     };
-  }, [folderId, page, pageSize, query, revision]);
+  }, [folderId, page, pageSize, query, dir, revision]);
   return state;
+}
+
+/** 把旧的扁平条目按所在子文件夹分组，用于根目录“按子文件夹分类”视图。 */
+export function groupEntriesByDirectory<T extends { relPath: string }>(entries: T[]): Array<{ dir: string; items: T[] }> {
+  const groups = new Map<string, T[]>();
+  for (const entry of entries) {
+    const slash = entry.relPath.lastIndexOf('/');
+    const dir = slash > 0 ? entry.relPath.slice(0, slash) : '';
+    const list = groups.get(dir);
+    if (list) list.push(entry);
+    else groups.set(dir, [entry]);
+  }
+  return [...groups.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0], 'zh-CN'))
+    .map(([dir, items]) => ({ dir, items }));
 }
 
 export interface SelectedStatusState {

@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface Logger {
@@ -7,8 +7,8 @@ export interface Logger {
   error(event: string, fields?: Record<string, unknown>): void;
 }
 
-const MAX_LOG_BYTES = 2 * 1024 * 1024;
-const KEEP_FILES = 3;
+export const MAX_LOG_BYTES = 512 * 1024;
+export const KEEP_LOG_FILES = 2;
 
 /** 脱敏：遮蔽常见密钥形态（sk-...、Bearer ...、64 位十六进制 token、长 base64 data URL）。 */
 export function redactSecrets(input: string): string {
@@ -32,11 +32,19 @@ function rotateIfNeeded(file: string): void {
   try {
     if (!existsSync(file)) return;
     if (statSync(file).size < MAX_LOG_BYTES) return;
-    for (let index = KEEP_FILES - 1; index >= 1; index -= 1) {
-      const from = index === 1 ? file : `${file}.${index - 1}`;
-      const to = `${file}.${index}`;
+    // 先删除超过保留份数的旧日志，再依次轮转，避免无限累积
+    for (let index = KEEP_LOG_FILES; index < KEEP_LOG_FILES + 32; index += 1) {
+      const stale = `${file}.${index}`;
+      if (existsSync(stale)) unlinkSync(stale);
+    }
+    const oldest = `${file}.${KEEP_LOG_FILES - 1}`;
+    if (existsSync(oldest)) unlinkSync(oldest);
+    for (let index = KEEP_LOG_FILES - 2; index >= 1; index -= 1) {
+      const from = `${file}.${index}`;
+      const to = `${file}.${index + 1}`;
       if (existsSync(from)) renameSync(from, to);
     }
+    renameSync(file, `${file}.1`);
   } catch {
     // 日志轮转失败不影响主流程
   }

@@ -1,6 +1,6 @@
 {
   "name": "@canvas/prompt-packs",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Canvas 内置提示词包（原创内容）与来源登记",
   "type": "module",

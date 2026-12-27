@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -123,6 +123,53 @@ describe('GenerationService（OpenAI 兼容 Images API）', () => {
       const row = ws.ctx.db.prepare('SELECT request_json FROM generation_jobs WHERE id = ?').get(job.id) as { request_json: string };
       expect(row.request_json).not.toContain('sk-test-key-123456');
       expect(ws.ctx.generation.list('prj_test')).toHaveLength(1);
+    } finally {
+      ws.cleanup();
+      await server.close();
+    }
+  });
+
+  it('生成结果全部保存到设置中选择的输出文件夹，并记录源文件路径', async () => {
+    const png = await makeGradientPng(64, 64, 5);
+    const server = await startMockServer((req, res) => {
+      if (req.url === '/v1/images/generations') {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ data: [{ b64_json: png.toString('base64') }, { b64_json: png.toString('base64') }] }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+    const ws = createTestWorkspace();
+    try {
+      const outputDir = path.join(ws.dir, 'output', 'nested');
+      ws.ctx.config.update({ outputDir });
+      const provider = saveProvider(ws, `${server.url}/v1`);
+      const job = await ws.ctx.generation.start({
+        projectId: 'prj_out',
+        nodeId: 'n_gen_out',
+        providerId: provider.id,
+        model: 'img-model',
+        prompt: '保存到输出文件夹',
+        params: { size: '1024x1024', n: 2 },
+        references: []
+      });
+      await ws.ctx.generation.waitForIdle();
+      const done = ws.ctx.generation.get(job.id);
+      expect(done.status).toBe('succeeded');
+      expect(done.outputs).toHaveLength(2);
+      const paths = done.outputs.map((output) => output.savedPath);
+      expect(paths.every((item) => typeof item === 'string' && item.startsWith(outputDir))).toBe(true);
+      expect(new Set(paths).size).toBe(2);
+      for (const savedPath of paths as string[]) {
+        expect(existsSync(savedPath)).toBe(true);
+        expect(readFileSync(savedPath).equals(png)).toBe(true);
+      }
+      const asset = ws.ctx.assets.get(done.outputs[0]!.assetId);
+      expect(asset?.sourcePath).toBeTruthy();
+      expect(existsSync(asset!.sourcePath as string)).toBe(true);
+      // 持久化在任务输出里，重新读取仍能看到保存路径
+      expect(ws.ctx.generation.get(job.id).outputs[0]!.savedPath).toBe(paths[0]);
     } finally {
       ws.cleanup();
       await server.close();

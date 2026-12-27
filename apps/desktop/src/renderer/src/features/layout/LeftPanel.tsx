@@ -1,9 +1,12 @@
 import { BookOpen, FolderOpen, PanelLeftClose } from 'lucide-react';
+import { PANEL_WIDTH_LIMITS } from '../../../../shared/api';
 import { t } from '../../i18n';
 import { IconButton, cn } from '../../components/primitives';
+import { useLibraryStore } from '../../stores/library';
 import { useUiStore } from '../../stores/ui';
 import { FolderPanel } from '../folders/FolderPanel';
 import { PromptPanel } from '../prompts/PromptPanel';
+import { ResizeHandle } from './ResizeHandle';
 
 /** 左侧面板：提示词库 / 本地文件夹两个标签页。 */
 export function LeftPanel() {
@@ -11,9 +14,16 @@ export function LeftPanel() {
   const tab = useUiStore((state) => state.leftTab);
   const setLeftTab = useUiStore((state) => state.setLeftTab);
   const closeLeftPanel = useUiStore((state) => state.closeLeftPanel);
+  const width = useUiStore((state) => state.leftPanelWidth);
+  const setWidth = useUiStore((state) => state.setLeftPanelWidth);
   if (!open) return null;
   return (
-    <aside className="flex h-full w-[336px] flex-none flex-col border-r border-line bg-panel" aria-label={tab === 'prompts' ? t('prompts.title') : t('folders.title')}>
+    <>
+    <aside
+      style={{ width }}
+      className="flex h-full min-w-0 flex-none flex-col border-r border-line bg-panel"
+      aria-label={tab === 'prompts' ? t('prompts.title') : t('folders.title')}
+    >
       <div className="flex h-11 flex-none items-center gap-1 border-b border-line px-2">
         <button
           type="button"
@@ -44,5 +54,18 @@ export function LeftPanel() {
       </div>
       <div className="min-h-0 flex-1">{tab === 'prompts' ? <PromptPanel /> : <FolderPanel />}</div>
     </aside>
+    <ResizeHandle
+      side="left"
+      width={width}
+      min={PANEL_WIDTH_LIMITS.left.min}
+      max={PANEL_WIDTH_LIMITS.left.max}
+      defaultWidth={PANEL_WIDTH_LIMITS.left.default}
+      label={t('layout.resizeLeft')}
+      onChange={setWidth}
+      onCommit={() => {
+        void useLibraryStore.getState().updateConfig({ leftPanelWidth: useUiStore.getState().leftPanelWidth });
+      }}
+    />
+    </>
   );
 }

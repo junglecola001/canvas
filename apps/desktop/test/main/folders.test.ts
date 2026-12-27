@@ -56,6 +56,43 @@ describe('FolderService 扫描与索引', () => {
     }
   });
 
+  it('按目录导航：返回直接子文件夹与当前层图片（类似 Windows 资源管理器）', async () => {
+    const ws = createTestWorkspace();
+    try {
+      const { root, sub } = await setupFolder(ws);
+      mkdirSync(path.join(sub, 'deep'), { recursive: true });
+      writeFileSync(path.join(sub, 'deep', 'deep.png'), await makePng(12, 12));
+      const folder = await ws.ctx.folders.addAndScan({ path: root, recursive: true });
+
+      // 根目录：只返回根目录直接图片，并列出直接子文件夹
+      const rootPage = ws.ctx.folders.entries({ folderId: folder.id, dir: '' });
+      expect(rootPage.dir).toBe('');
+      expect(rootPage.items.map((item) => item.relPath).sort()).toEqual(['a.png', 'b.jpg', 'broken.png']);
+      expect(rootPage.directories).toEqual([{ relPath: 'sub', name: 'sub', imageCount: 2 }]);
+
+      // 子文件夹：只返回该层直接图片，并列出更深一层子文件夹
+      const subPage = ws.ctx.folders.entries({ folderId: folder.id, dir: 'sub' });
+      expect(subPage.dir).toBe('sub');
+      expect(subPage.items.map((item) => item.relPath)).toEqual(['sub/nested.png']);
+      expect(subPage.directories).toEqual([{ relPath: 'sub/deep', name: 'deep', imageCount: 1 }]);
+
+      const deepPage = ws.ctx.folders.entries({ folderId: folder.id, dir: 'sub/deep' });
+      expect(deepPage.items.map((item) => item.relPath)).toEqual(['sub/deep/deep.png']);
+      expect(deepPage.directories).toEqual([]);
+
+      // 搜索限定在子目录子树内
+      const subSearch = ws.ctx.folders.entries({ folderId: folder.id, dir: 'sub', query: 'deep' });
+      expect(subSearch.items.map((item) => item.relPath)).toEqual(['sub/deep/deep.png']);
+
+      // 未传 dir 时保持旧的扁平行为（兼容已有调用）
+      const flat = ws.ctx.folders.entries({ folderId: folder.id, pageSize: 100 });
+      expect(flat.items.map((item) => item.relPath)).toContain('sub/nested.png');
+      expect(flat.directories.map((item) => item.relPath)).toEqual(['sub']);
+    } finally {
+      ws.cleanup();
+    }
+  });
+
   it('分页与按文件名搜索', async () => {
     const ws = createTestWorkspace();
     try {

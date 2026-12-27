@@ -30,6 +30,7 @@ import {
   type ProjectDocument,
   type PromptNode
 } from '@canvas/canvas-core';
+import { PANEL_WIDTH_LIMITS } from '../../../../shared/api';
 import { t, type MessageKey } from '../../i18n';
 import { api, errorMessage } from '../../lib/ipc';
 import { formatBytes, formatTime, shortId } from '../../lib/format';
@@ -41,6 +42,7 @@ import { isGenerationActive, nodeJobKey, useGenerationStore } from '../../stores
 import { useLibraryStore } from '../../stores/library';
 import { useUiStore } from '../../stores/ui';
 import { useWorkspaceStore } from '../../stores/workspace';
+import { ResizeHandle } from '../layout/ResizeHandle';
 
 function captureDoc(): ProjectDocument | null {
   return useWorkspaceStore.getState().doc;
@@ -723,11 +725,27 @@ export function Inspector() {
   const selectedNodeIds = useWorkspaceStore((state) => state.selectedNodeIds);
   const selectedEdgeIds = useWorkspaceStore((state) => state.selectedEdgeIds);
 
+  const width = useUiStore((state) => state.inspectorWidth);
+  const setWidth = useUiStore((state) => state.setInspectorWidth);
+
   const node = doc && selectedNodeIds.length === 1 ? doc.nodes.find((item) => item.id === selectedNodeIds[0]) : undefined;
   const multiLabel = selectedNodeIds.length > 1 ? `已选中 ${selectedNodeIds.length} 个节点` : selectedEdgeIds.length > 0 ? `已选中 ${selectedEdgeIds.length} 条连线` : null;
 
   return (
-    <aside className="flex h-full w-[312px] flex-none flex-col border-l border-line bg-panel" aria-label={t('inspector.title')}>
+    <>
+    <ResizeHandle
+      side="right"
+      width={width}
+      min={PANEL_WIDTH_LIMITS.inspector.min}
+      max={PANEL_WIDTH_LIMITS.inspector.max}
+      defaultWidth={PANEL_WIDTH_LIMITS.inspector.default}
+      label={t('layout.resizeInspector')}
+      onChange={setWidth}
+      onCommit={() => {
+        void useLibraryStore.getState().updateConfig({ inspectorWidth: useUiStore.getState().inspectorWidth });
+      }}
+    />
+    <aside style={{ width }} className="flex h-full min-w-0 flex-none flex-col border-l border-line bg-panel" aria-label={t('inspector.title')}>
       <div className="flex h-11 flex-none items-center justify-between border-b border-line px-3">
         <span className="text-[12px] font-semibold tracking-wide text-ink2">{t('inspector.title')}</span>
         <span className="text-[11px] text-ink3">{node ? '' : multiLabel ?? ''}</span>
@@ -746,6 +764,7 @@ export function Inspector() {
         )}
       </div>
     </aside>
+    </>
   );
 }
 

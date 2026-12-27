@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../errors';
@@ -164,6 +164,14 @@ export const MIGRATIONS: Migration[] = [
     up(db) {
       db.exec(INITIAL_SCHEMA);
     }
+  },
+  {
+    version: 2,
+    name: 'output_folder_source_files',
+    up(db) {
+      db.exec('ALTER TABLE assets ADD COLUMN source_path TEXT');
+      db.exec('ALTER TABLE edit_sessions ADD COLUMN source_file TEXT');
+    }
   }
 ];
 
@@ -236,6 +244,17 @@ export function migrateDatabase(db: Db, opts?: { dbPath?: string; migrations?: M
         error instanceof Error ? error.message : String(error)
       );
     }
+  }
+  // 迁移全部成功后，迁移前的临时备份不再需要，及时删除以节省空间。
+  if (pending.length > 0 && opts?.dbPath && opts.dbPath !== ':memory:') {
+    for (const backup of [join(dirname(opts.dbPath), 'workspace.db.bak'), join(dirname(opts.dbPath), 'workspace.db.bak.1')]) {
+      try {
+        if (existsSync(backup)) unlinkSync(backup);
+      } catch {
+        // 删除失败不影响启动，后续清理会再次尝试
+      }
+    }
+    backupPath = null;
   }
   return { from, to: getUserVersion(db), applied, backupPath };
 }

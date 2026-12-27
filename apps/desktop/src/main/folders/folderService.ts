@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readdir, readFile, realpath, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
 import {
@@ -240,8 +241,32 @@ export class FolderService {
     return this.getFolder(row.id);
   }
 
+  /** 及时删除已移除/已变化文件夹条目的缩略图缓存。 */
+  private pruneEntryThumbs(folderId: string, entries: Array<{ rel_path: string; mtime_ms: number }>): void {
+    if (entries.length === 0) return;
+    void (async () => {
+      for (const entry of entries) {
+        const fingerprint = createHash('sha1').update(`${folderId}|${entry.rel_path}|${entry.mtime_ms}`).digest('hex');
+        const dir = path.join(this.paths.thumbsDir, 'folder', fingerprint.slice(0, 2));
+        try {
+          const names = await readdir(dir);
+          for (const name of names) {
+            if (!name.startsWith(`${fingerprint}_`)) continue;
+            await unlink(path.join(dir, name)).catch(() => undefined);
+          }
+        } catch {
+          // 缩略图目录不存在或无法访问时忽略
+        }
+      }
+    })().catch(() => undefined);
+  }
+
   remove(folderId: string): void {
     this.requireFolderRow(folderId);
+    const removedEntries = this.db.prepare('SELECT rel_path, mtime_ms FROM folder_entries WHERE folder_id = ?').all(folderId) as unknown as Array<{
+      rel_path: string;
+      mtime_ms: number;
+    }>;
     this.closeWatcher(folderId);
     const timer = this.changeTimers.get(folderId);
     if (timer) clearTimeout(timer);
@@ -259,6 +284,7 @@ export class FolderService {
       this.db.exec('ROLLBACK');
       throw error;
     }
+    this.pruneEntryThumbs(folderId, removedEntries);
     this.logger?.info('folder.removed', { folderId });
   }
 
@@ -339,6 +365,7 @@ export class FolderService {
     let updated = 0;
     let removed = 0;
     const seen = new Set<string>();
+    const staleThumbs: Array<{ rel_path: string; mtime_ms: number }> = [];
     const upsert = this.db.prepare(
       `INSERT INTO folder_entries (folder_id, rel_path, name, size, mtime_ms, width, height, format, status, reason, indexed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -366,6 +393,7 @@ export class FolderService {
           prev.reason !== entry.reason
         ) {
           updated += 1;
+          if (prev.mtime_ms !== entry.mtimeMs) staleThumbs.push({ rel_path: prev.rel_path, mtime_ms: prev.mtime_ms });
           upsert.run(folderId, entry.relPath, entry.name, entry.size, entry.mtimeMs, entry.width, entry.height, entry.format, entry.status, entry.reason, indexedAt);
         }
       }
@@ -373,6 +401,7 @@ export class FolderService {
         if (seen.has(prev.rel_path)) continue;
         if (prev.status === 'missing') continue;
         removed += 1;
+        staleThumbs.push({ rel_path: prev.rel_path, mtime_ms: prev.mtime_ms });
         markMissing.run('文件已被删除或移动', indexedAt, folderId, prev.rel_path);
       }
       this.db.exec('COMMIT');
@@ -380,6 +409,7 @@ export class FolderService {
       this.db.exec('ROLLBACK');
       throw error;
     }
+    this.pruneEntryThumbs(folderId, staleThumbs);
     return { added, updated, removed };
   }
 
@@ -389,21 +419,62 @@ export class FolderService {
     const pageSize = Math.min(500, Math.max(1, Math.floor(input.pageSize ?? 120)));
     const page = Math.max(1, Math.floor(input.page ?? 1));
     const row = this.requireFolderRow(input.folderId);
-    const folder = this.toSource(row);
+    const folders = this.toSource(row);
     const query = (input.query ?? '').trim();
+    const escapedQuery = query.replace(/[\\%_]/g, (match) => `\\${match}`);
+    // dir === undefined 表示兼容旧的扁平列表（返回全部条目）；dir === '' 表示根目录按资源管理器方式只返回当前层文件。
+    const navigating = input.dir !== undefined;
+    const dir = navigating ? (input.dir === '' ? '' : assertSafeRelPath(input.dir ?? '')) : '';
     let where = 'folder_id = ?';
     const params: Array<string | number> = [row.id];
     if (query) {
       where += " AND (name LIKE ? ESCAPE '\\' OR rel_path LIKE ? ESCAPE '\\')";
-      const escaped = query.replace(/[\\%_]/g, (match) => `\\${match}`);
-      params.push(`%${escaped}%`, `%${escaped}%`);
+      params.push(`%${escapedQuery}%`, `%${escapedQuery}%`);
+      // 搜索限定在当前目录及其子目录内
+      if (navigating && dir !== '') {
+        where += " AND rel_path LIKE ? ESCAPE '\\'";
+        params.push(`${dir.replace(/[\\%_]/g, (match) => `\\${match}`)}/%`);
+      }
+    } else if (navigating) {
+      if (dir === '') {
+        where += " AND rel_path NOT LIKE '%/%'";
+      } else {
+        const escapedDir = dir.replace(/[\\%_]/g, (match) => `\\${match}`);
+        where += " AND rel_path LIKE ? ESCAPE '\\' AND substr(rel_path, ?) NOT LIKE '%/%'";
+        params.push(`${escapedDir}/%`, dir.length + 2);
+      }
     }
     const totalRow = this.db.prepare(`SELECT COUNT(*) AS total FROM folder_entries WHERE ${where}`).get(...params) as { total: number };
     const rows = this.db
       .prepare(`SELECT * FROM folder_entries WHERE ${where} ORDER BY rel_path COLLATE NOCASE ASC LIMIT ? OFFSET ?`)
       .all(...params, pageSize, (page - 1) * pageSize) as unknown as EntryRow[];
     const items: FolderEntry[] = rows.map((entry) => this.toEntryDto(row.id, entry));
-    return { items, total: Number(totalRow.total), page, pageSize, folder };
+    const directories = query ? [] : this.listDirectories(row.id, dir);
+    return { items, directories, dir, total: Number(totalRow.total), page, pageSize, folder: folders };
+  }
+
+  /** 列出当前目录的直接子文件夹（含子树图片数量）。 */
+  private listDirectories(folderId: string, baseDir: string): FolderPage['directories'] {
+    const prefix = baseDir ? `${baseDir}/` : '';
+    const rows = this.db
+      .prepare('SELECT rel_path FROM folder_entries WHERE folder_id = ?')
+      .all(folderId) as unknown as Array<{ rel_path: string }>;
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (prefix && !row.rel_path.startsWith(prefix)) continue;
+      const rest = row.rel_path.slice(prefix.length);
+      const slash = rest.indexOf('/');
+      if (slash <= 0) continue;
+      const name = rest.slice(0, slash);
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0], 'zh-CN'))
+      .map(([name, imageCount]) => ({
+        relPath: prefix ? `${prefix}${name}` : name,
+        name,
+        imageCount
+      }));
   }
 
   private toEntryDto(folderId: string, row: EntryRow): FolderEntry {

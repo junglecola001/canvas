@@ -191,10 +191,21 @@ describe('ConfigStore 与 SecretStore', () => {
   it('配置规范化并持久化；损坏配置回退默认值', async () => {
     const ws = createTestWorkspace();
     try {
-      const updated = ws.ctx.config.update({ theme: 'dark', concurrency: 99, retentionDays: -5, lastGeneration: { providerId: 'p1', model: 'm1', size: '512x512', n: 3 } });
+      const updated = ws.ctx.config.update({
+        theme: 'dark',
+        concurrency: 99,
+        retentionDays: -5,
+        outputDir: '  C:\\Users\\me\\Pictures\\Canvas  ',
+        leftPanelWidth: 9999,
+        inspectorWidth: 10,
+        lastGeneration: { providerId: 'p1', model: 'm1', size: '512x512', n: 3 }
+      });
       expect(updated.theme).toBe('dark');
       expect(updated.concurrency).toBe(6);
       expect(updated.retentionDays).toBe(0);
+      expect(updated.outputDir).toBe('C:\\Users\\me\\Pictures\\Canvas');
+      expect(updated.leftPanelWidth).toBe(640);
+      expect(updated.inspectorWidth).toBe(260);
       expect(updated.lastGeneration.model).toBe('m1');
       writeFileSync(ws.ctx.paths.configPath, '{broken json');
       const { ConfigStore } = await import('../../src/main/settings/configStore');

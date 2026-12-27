@@ -29,9 +29,12 @@ describe('Mock Bridge 与真实 IPC 契约一致', () => {
     expect(info.name).toBe('Canvas');
     const config = await api.configGet();
     expect(config.theme).toBe('system');
-    const updated = await api.configUpdate({ theme: 'dark', concurrency: 3 });
+    const updated = await api.configUpdate({ theme: 'dark', concurrency: 3, leftPanelWidth: 420, inspectorWidth: 360, outputDir: 'C:\\Mock\\输出' });
     expect(updated.theme).toBe('dark');
     expect(updated.concurrency).toBe(3);
+    expect(updated.leftPanelWidth).toBe(420);
+    expect(updated.inspectorWidth).toBe(360);
+    expect(updated.outputDir).toBe('C:\\Mock\\输出');
   });
 
   it('项目生命周期：创建、保存 revision 冲突、备份恢复、重命名、删除', async () => {
@@ -83,6 +86,15 @@ describe('Mock Bridge 与真实 IPC 契约一致', () => {
     expect(check.items.map((item) => item.status)).toEqual(['ok', 'missing']);
     const filtered = await api.foldersEntries({ folderId: folder.id, query: 'STREET' });
     expect(filtered.items.every((item) => item.relPath.toLowerCase().includes('street'))).toBe(true);
+    // 资源管理器式目录导航
+    const rootPage = await api.foldersEntries({ folderId: folder.id, dir: '' });
+    expect(rootPage.items).toHaveLength(0);
+    expect(rootPage.directories.map((item) => item.relPath)).toEqual(['looks', 'street', 'studio']);
+    expect(rootPage.directories.find((item) => item.relPath === 'looks')?.imageCount).toBe(4);
+    const looksPage = await api.foldersEntries({ folderId: folder.id, dir: 'looks' });
+    expect(looksPage.items).toHaveLength(4);
+    expect(looksPage.items.every((item) => item.relPath.startsWith('looks/'))).toBe(true);
+    expect(looksPage.directories).toEqual([]);
     await api.foldersRemove(folder.id);
     expect(await api.foldersList()).toHaveLength(0);
   });
@@ -131,6 +143,19 @@ describe('Mock Bridge 与真实 IPC 契约一致', () => {
       expect(events.map((item) => item.status)).toEqual(expect.arrayContaining(['preparing', 'submitting', 'running', 'downloading', 'succeeded']));
       const fetched = await api.assetsGet(done.outputs[0]!.assetId);
       expect(fetched.id).toBe(done.outputs[0]!.assetId);
+      await api.configUpdate({ outputDir: 'C:\\Mock\\输出' });
+      const { job: savedJob } = await api.generationStart({
+        projectId: 'prj_demo',
+        nodeId: 'n_gen_out',
+        providerId: provider.id,
+        model: provider.models[0] as string,
+        prompt: '保存到输出文件夹',
+        params: { n: 1 },
+        references: []
+      });
+      const savedDone = await waitEvent<GenerationJob>(EV.generationUpdate, (payload) => payload.id === savedJob.id && payload.status === 'succeeded');
+      expect(savedDone.outputs[0]?.savedPath).toMatch(/^C:\\Mock\\输出\\generated-/);
+      expect((await api.assetsGet(savedDone.outputs[0]!.assetId)).sourcePath).toBe(savedDone.outputs[0]?.savedPath);
       expect((await api.generationList({ projectId: 'prj_demo' })).length).toBeGreaterThanOrEqual(1);
 
       // 取消：立即取消一个刚提交的任务

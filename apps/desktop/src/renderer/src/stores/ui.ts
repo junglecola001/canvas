@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ThemeMode } from '../../../shared/api';
+import { PANEL_WIDTH_LIMITS, type ThemeMode } from '../../../shared/api';
 
 export type ToastTone = 'info' | 'success' | 'error' | 'warning';
 export type LeftTab = 'prompts' | 'folders';
@@ -30,8 +30,10 @@ interface UiState {
   themeMode: ThemeMode;
   resolvedTheme: ResolvedTheme;
   leftPanelOpen: boolean;
+  leftPanelWidth: number;
   leftTab: LeftTab;
   inspectorOpen: boolean;
+  inspectorWidth: number;
   settingsOpen: boolean;
   settingsTab: SettingsTab;
   photoCraftGuide: { code: string; message: string } | null;
@@ -44,6 +46,9 @@ interface UiState {
   closeLeftPanel: () => void;
   toggleLeftPanel: (tab: LeftTab) => void;
   setLeftTab: (tab: LeftTab) => void;
+  setLeftPanelWidth: (width: number) => void;
+  setInspectorWidth: (width: number) => void;
+  hydrateLayout: (layout: { leftPanelWidth?: number; inspectorWidth?: number }) => void;
   toggleInspector: () => void;
   openSettings: (tab?: SettingsTab) => void;
   closeSettings: () => void;
@@ -64,8 +69,10 @@ export const useUiStore = create<UiState>((set, get) => ({
   themeMode: 'system',
   resolvedTheme: 'light',
   leftPanelOpen: true,
+  leftPanelWidth: PANEL_WIDTH_LIMITS.left.default,
   leftTab: 'prompts',
   inspectorOpen: true,
+  inspectorWidth: PANEL_WIDTH_LIMITS.inspector.default,
   settingsOpen: false,
   settingsTab: 'providers',
   photoCraftGuide: null,
@@ -80,6 +87,21 @@ export const useUiStore = create<UiState>((set, get) => ({
   closeLeftPanel: () => set({ leftPanelOpen: false }),
   toggleLeftPanel: (tab) => set((state) => (state.leftPanelOpen && state.leftTab === tab ? { leftPanelOpen: false } : { leftPanelOpen: true, leftTab: tab })),
   setLeftTab: (leftTab) => set({ leftTab, leftPanelOpen: true }),
+  setLeftPanelWidth: (width) =>
+    set({ leftPanelWidth: Math.min(PANEL_WIDTH_LIMITS.left.max, Math.max(PANEL_WIDTH_LIMITS.left.min, Math.round(width))) }),
+  setInspectorWidth: (width) =>
+    set({ inspectorWidth: Math.min(PANEL_WIDTH_LIMITS.inspector.max, Math.max(PANEL_WIDTH_LIMITS.inspector.min, Math.round(width))) }),
+  hydrateLayout: (layout) =>
+    set((state) => ({
+      leftPanelWidth:
+        typeof layout.leftPanelWidth === 'number'
+          ? Math.min(PANEL_WIDTH_LIMITS.left.max, Math.max(PANEL_WIDTH_LIMITS.left.min, Math.round(layout.leftPanelWidth)))
+          : state.leftPanelWidth,
+      inspectorWidth:
+        typeof layout.inspectorWidth === 'number'
+          ? Math.min(PANEL_WIDTH_LIMITS.inspector.max, Math.max(PANEL_WIDTH_LIMITS.inspector.min, Math.round(layout.inspectorWidth)))
+          : state.inspectorWidth
+    })),
   toggleInspector: () => set((state) => ({ inspectorOpen: !state.inspectorOpen })),
 
   openSettings: (tab) => set((state) => ({ settingsOpen: true, settingsTab: tab ?? state.settingsTab })),

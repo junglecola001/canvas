@@ -1,11 +1,11 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
-import { Check, ChevronLeft, ChevronRight, Eraser, FolderOpen, FolderX, ImageOff, RefreshCw, SquareCheck, Unlink } from 'lucide-react';
+import { ArrowUp, Check, ChevronLeft, ChevronRight, Eraser, FolderOpen, FolderX, ImageOff, RefreshCw, SquareCheck, Unlink } from 'lucide-react';
 import { resolveGeneratorInputs, type FolderRefNode } from '@canvas/canvas-core';
 import { api, errorMessage } from '../../../lib/ipc';
 import { t } from '../../../i18n';
 import { Badge, Spinner, cn } from '../../../components/primitives';
-import { useFolderPage, useSelectedStatus } from '../../folders/useFolderEntries';
+import { groupEntriesByDirectory, useFolderPage, useSelectedStatus } from '../../folders/useFolderEntries';
 import { useLibraryStore } from '../../../stores/library';
 import { useUiStore } from '../../../stores/ui';
 import { useWorkspaceStore } from '../../../stores/workspace';
@@ -21,16 +21,30 @@ export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, sel
   const folders = useLibraryStore((state) => state.folders);
   const folder = folders.find((item) => item.id === node.data.folderId);
   const [page, setPage] = useState(1);
+  const [currentDir, setCurrentDir] = useState('');
   const [rescanning, setRescanning] = useState(false);
   const effectiveFolderId = folder && folder.status !== 'unavailable' ? folder.id : null;
-  const { data: pageData, loading, error } = useFolderPage(effectiveFolderId, page, PAGE_SIZE);
+  // 根目录读取全部条目并按子文件夹分组（兼容旧的勾选/全选）；进入子文件夹后只显示当前层
+  const browseDir = currentDir === '' ? undefined : currentDir;
+  const { data: pageData, loading, error } = useFolderPage(effectiveFolderId, page, PAGE_SIZE, '', browseDir);
   const selectedStatus = useSelectedStatus(folder ? folder.id : null, node.data.selectedPaths);
   const selectedSet = useMemo(() => new Set(node.data.selectedPaths), [node.data.selectedPaths]);
   const totalPages = Math.max(1, Math.ceil((pageData?.total ?? folder?.entryCount ?? 0) / PAGE_SIZE));
+  const directories = pageData?.directories ?? [];
+  const groups = useMemo(() => groupEntriesByDirectory(pageData?.items ?? []), [pageData?.items]);
+  const breadcrumb = useMemo(() => {
+    const parts = currentDir.split('/').filter(Boolean);
+    return parts.map((name, index) => ({ name, relPath: parts.slice(0, index + 1).join('/') }));
+  }, [currentDir]);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
   }, [page, totalPages]);
+
+  const enterDir = (dir: string) => {
+    setCurrentDir(dir);
+    setPage(1);
+  };
 
   const setSelectedPaths = (next: string[]) => updateNodeData(id, 'folder-ref', (current) => ({ ...current, selectedPaths: next }), '选择参考图');
 
@@ -71,12 +85,42 @@ export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, sel
     if (!folderId) return;
     updateNodeData(id, 'folder-ref', () => ({ folderId, selectedPaths: [], recursive: false }), '更换文件夹');
     setPage(1);
+    setCurrentDir('');
   };
 
   const invalidCount = selectedStatus.invalid.length;
   const items = pageData?.items ?? [];
   const folderMissing = !folder;
   const unavailable = folder?.status === 'unavailable';
+
+  const renderThumb = (item: (typeof items)[number]) => {
+    const isSelected = selectedSet.has(item.relPath);
+    const ok = item.status === 'ok' && item.thumbUrl;
+    return (
+      <button
+        key={item.relPath}
+        type="button"
+        title={item.status === 'ok' ? item.relPath : `${item.relPath} · ${item.reason ?? t('node.folder.empty')}`}
+        aria-label={item.relPath}
+        aria-pressed={isSelected}
+        className={cn('thumb-cell nodrag block cursor-pointer', isSelected && 'selected', !ok && 'invalid')}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggle(item.relPath);
+        }}
+      >
+        {ok ? (
+          <img src={item.thumbUrl as string} alt={item.name} loading="lazy" draggable={false} />
+        ) : (
+          <span className="flex h-full w-full flex-col items-center justify-center gap-0.5 p-1 text-center text-[9px] leading-tight text-err">
+            <ImageOff className="h-3.5 w-3.5" />
+            {item.reason ?? t('folders.unsupportedItem')}
+          </span>
+        )}
+        <span className="thumb-check">{isSelected && <Check className="h-3 w-3" strokeWidth={3} />}</span>
+      </button>
+    );
+  };
 
   const folderSelect = (
     <select
@@ -148,6 +192,51 @@ export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, sel
 
           {folder && !unavailable && (
             <>
+              {currentDir !== '' && (
+                <div className="nodrag flex flex-wrap items-center gap-0.5 text-[10.5px] text-ink3">
+                  <button
+                    type="button"
+                    className="inline-flex h-5 w-5 items-center justify-center rounded text-ink2 hover:bg-panel2 hover:text-ink"
+                    aria-label={t('folders.up')}
+                    title={t('folders.up')}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      const parts = currentDir.split('/').filter(Boolean);
+                      enterDir(parts.slice(0, -1).join('/'));
+                    }}
+                  >
+                    <ArrowUp className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    className="max-w-[80px] truncate rounded px-1 py-0.5 hover:bg-panel2 hover:text-ink"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      enterDir('');
+                    }}
+                  >
+                    {t('node.folder.root')}
+                  </button>
+                  {breadcrumb.map((segment) => (
+                    <span key={segment.relPath} className="flex min-w-0 items-center gap-0.5">
+                      <ChevronRight className="h-2.5 w-2.5 flex-none" />
+                      <button
+                        type="button"
+                        className={cn(
+                          'max-w-[70px] truncate rounded px-1 py-0.5 hover:bg-panel2 hover:text-ink',
+                          segment.relPath === currentDir && 'font-medium text-ink2'
+                        )}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          enterDir(segment.relPath);
+                        }}
+                      >
+                        {segment.name}
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
                 {loading && !pageData ? (
                   <div className="flex h-full items-center justify-center text-ink3">
@@ -155,41 +244,64 @@ export const FolderRefNodeView = memo(function FolderRefNodeView({ id, data, sel
                   </div>
                 ) : error ? (
                   <div className="rounded-lg bg-errsoft p-2 text-[11.5px] text-err">{error}</div>
-                ) : items.length === 0 ? (
+                ) : items.length === 0 && directories.length === 0 ? (
                   <div className="flex h-full flex-col items-center justify-center gap-1 text-center text-[11.5px] text-ink3">
                     <ImageOff className="h-4 w-4" />
                     {pageData && pageData.total === 0 ? t('node.folder.empty') : t('node.folder.loading')}
                   </div>
+                ) : currentDir === '' ? (
+                  <div className="nodrag flex flex-col gap-2">
+                    {groups.length > 0 && !(groups.length === 1 && groups[0]?.dir === '') && (
+                      <div className="flex flex-col gap-1.5">
+                        {groups.map((group) => (
+                          <button
+                            key={group.dir || '__root__'}
+                            type="button"
+                            aria-label={group.dir ? (group.dir.split('/').pop() ?? group.dir) : (folder.name ?? t('node.folder.root'))}
+                            title={group.dir ? t('node.folder.enterFolder', { name: group.dir }) : t('node.folder.root')}
+                            className="flex items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[11px] font-medium text-ink2 hover:bg-panel2 hover:text-ink"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (group.dir) enterDir(group.dir);
+                            }}
+                          >
+                            <FolderOpen className="h-3.5 w-3.5 flex-none text-[color:var(--node-folder)]" />
+                            <span className="truncate">{group.dir || t('node.folder.root')}</span>
+                            <span className="ml-auto flex-none text-[10px] font-normal text-ink3">{group.items.length}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {groups.map((group) => (
+                      <div key={group.dir || '__root__'} className="flex flex-col gap-1">
+                        <div className="thumb-grid">{group.items.map(renderThumb)}</div>
+                      </div>
+                    ))}
+                  </div>
                 ) : (
-                  <div className="thumb-grid nodrag">
-                    {items.map((item) => {
-                      const isSelected = selectedSet.has(item.relPath);
-                      const ok = item.status === 'ok' && item.thumbUrl;
-                      return (
-                        <button
-                          key={item.relPath}
-                          type="button"
-                          title={item.status === 'ok' ? item.relPath : `${item.relPath} · ${item.reason ?? t('node.folder.empty')}`}
-                          aria-label={item.relPath}
-                          aria-pressed={isSelected}
-                          className={cn('thumb-cell nodrag block cursor-pointer', isSelected && 'selected', !ok && 'invalid')}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            toggle(item.relPath);
-                          }}
-                        >
-                          {ok ? (
-                            <img src={item.thumbUrl as string} alt={item.name} loading="lazy" draggable={false} />
-                          ) : (
-                            <span className="flex h-full w-full flex-col items-center justify-center gap-0.5 p-1 text-center text-[9px] leading-tight text-err">
-                              <ImageOff className="h-3.5 w-3.5" />
-                              {item.reason ?? t('folders.unsupportedItem')}
-                            </span>
-                          )}
-                          <span className="thumb-check">{isSelected && <Check className="h-3 w-3" strokeWidth={3} />}</span>
-                        </button>
-                      );
-                    })}
+                  <div className="nodrag flex flex-col gap-2">
+                    {directories.length > 0 && (
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {directories.map((dir) => (
+                          <button
+                            key={dir.relPath}
+                            type="button"
+                            aria-label={dir.name}
+                            title={t('node.folder.enterFolder', { name: dir.relPath })}
+                            className="flex min-w-0 flex-col items-center gap-0.5 rounded-lg border border-line bg-panel2/50 px-1 py-1.5 text-center hover:border-accent hover:bg-accentsoft/40"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              enterDir(dir.relPath);
+                            }}
+                          >
+                            <FolderOpen className="h-4 w-4 text-[color:var(--node-folder)]" />
+                            <span className="w-full truncate text-[10px] text-ink">{dir.name}</span>
+                            <span className="text-[9px] text-ink3">{dir.imageCount}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {items.length > 0 && <div className="thumb-grid">{items.map(renderThumb)}</div>}
                   </div>
                 )}
               </div>

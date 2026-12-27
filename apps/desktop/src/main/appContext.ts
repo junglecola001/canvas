@@ -4,7 +4,7 @@ import { createLogger, silentLogger, type Logger } from './logger';
 import { openDatabase, migrateDatabase, type Db } from './db/database';
 import { AssetStore } from './assets/assetStore';
 import { ThumbnailService } from './assets/thumbs';
-import { runAssetGc } from './assets/gcService';
+import { runStorageCleanup } from './assets/storageCleanup';
 import { FolderService } from './folders/folderService';
 import { PromptService } from './prompts/promptService';
 import { ProviderService } from './providers/providerService';
@@ -27,6 +27,8 @@ export interface AppContextOptions extends PathOverrides {
   now?: () => Date;
   appVersion?: string;
   autoRecoverGeneration?: boolean;
+  /** 是否在后台定时执行存储清理（默认仅生产入口开启；测试传 dataDir 时默认关闭）。 */
+  autoMaintenance?: boolean;
   fetchImpl?: typeof fetch;
   providerImpl?: typeof generateWithOpenAiCompatible;
   photoCraft?: Partial<Pick<PhotoCraftServiceDeps, 'detect' | 'spawnImpl' | 'clientFactory' | 'isProcessAlive' | 'openExternal' | 'waitForInstanceMs' | 'pullWaitMs' | 'applyAcl'>>;
@@ -48,6 +50,7 @@ export interface AppContext {
   events: EventSink;
   logger: Logger;
   gc(): Promise<GcResult>;
+  cleanupStorage(): Promise<GcResult>;
   dispose(): void;
 }
 
@@ -83,6 +86,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     logger,
     now,
     getConcurrency: () => config.get().concurrency,
+    getOutputDir: () => config.get().outputDir,
     providerImpl: options.providerImpl,
     autoRecover: options.autoRecoverGeneration
   });
@@ -110,6 +114,30 @@ export function createAppContext(options: AppContextOptions): AppContext {
     ...options.photoCraft
   });
 
+  const cleanupStorage = (): Promise<GcResult> =>
+    runStorageCleanup({ db, paths, assets, retentionDays: config.get().retentionDays, now, logger });
+
+  const autoMaintenance = options.autoMaintenance ?? !options.dataDir;
+  let maintenanceTimer: NodeJS.Timeout | null = null;
+  let maintenanceRunning = false;
+  const runMaintenance = (): void => {
+    if (maintenanceRunning) return;
+    maintenanceRunning = true;
+    void cleanupStorage()
+      .catch((error) => {
+        logger.warn('storage.maintenance_failed', { message: error instanceof Error ? error.message : String(error) });
+      })
+      .finally(() => {
+        maintenanceRunning = false;
+      });
+  };
+  if (autoMaintenance) {
+    const startupTimer = setTimeout(runMaintenance, 1500);
+    startupTimer.unref?.();
+    maintenanceTimer = setInterval(runMaintenance, 30 * 60 * 1000);
+    maintenanceTimer.unref?.();
+  }
+
   return {
     paths,
     db,
@@ -125,11 +153,18 @@ export function createAppContext(options: AppContextOptions): AppContext {
     config,
     events: options.events,
     logger,
-    gc: () => runAssetGc({ db, assets, retentionDays: config.get().retentionDays, now }),
+    gc: cleanupStorage,
+    cleanupStorage,
     dispose: () => {
+      if (maintenanceTimer) clearInterval(maintenanceTimer);
       photocraft.dispose();
       generation.dispose();
       folders.dispose();
+      try {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      } catch {
+        // ignore
+      }
       try {
         db.close();
       } catch {

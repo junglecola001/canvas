@@ -1,17 +1,22 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { Config, ThemeMode } from '../../shared/api';
+import { PANEL_WIDTH_LIMITS, type Config, type ThemeMode } from '../../shared/api';
 
 export const DEFAULT_CONFIG: Config = {
   theme: 'system',
   language: 'zh-CN',
   photoCraftPath: null,
+  outputDir: null,
   retentionDays: 7,
   concurrency: 2,
+  leftPanelWidth: 336,
+  inspectorWidth: 312,
   lastProjectId: null,
   lastGeneration: { providerId: null, model: '', size: '1024x1024', n: 1 },
   window: { width: 1440, height: 900 }
 };
+
+export { PANEL_WIDTH_LIMITS };
 
 const THEMES: ThemeMode[] = ['light', 'dark', 'system'];
 
@@ -30,8 +35,11 @@ export function sanitizeConfig(raw: unknown): Config {
     theme: THEMES.includes(input.theme as ThemeMode) ? (input.theme as ThemeMode) : DEFAULT_CONFIG.theme,
     language: 'zh-CN',
     photoCraftPath: typeof input.photoCraftPath === 'string' && input.photoCraftPath.trim() ? input.photoCraftPath.trim() : null,
+    outputDir: typeof input.outputDir === 'string' && input.outputDir.trim() ? input.outputDir.trim() : null,
     retentionDays: clampInt(input.retentionDays, 0, 365, DEFAULT_CONFIG.retentionDays),
     concurrency: clampInt(input.concurrency, 1, 6, DEFAULT_CONFIG.concurrency),
+    leftPanelWidth: clampInt(input.leftPanelWidth, PANEL_WIDTH_LIMITS.left.min, PANEL_WIDTH_LIMITS.left.max, DEFAULT_CONFIG.leftPanelWidth),
+    inspectorWidth: clampInt(input.inspectorWidth, PANEL_WIDTH_LIMITS.inspector.min, PANEL_WIDTH_LIMITS.inspector.max, DEFAULT_CONFIG.inspectorWidth),
     lastProjectId: typeof input.lastProjectId === 'string' && input.lastProjectId ? input.lastProjectId : null,
     lastGeneration: {
       providerId: typeof last.providerId === 'string' && last.providerId ? last.providerId : null,

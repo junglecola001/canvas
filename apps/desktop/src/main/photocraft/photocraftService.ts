@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
@@ -17,7 +17,7 @@ import {
   type PhotoCraftVersionEvent
 } from '../../shared/api';
 import type { AssetStore } from '../assets/assetStore';
-import { MAX_ASSET_BYTES, convertToPng, sha256Hex, verifyDecodable } from '../assets/imageCodec';
+import { MAX_ASSET_BYTES, convertImageToExtension, convertToPng, sha256Hex, verifyDecodable } from '../assets/imageCodec';
 import { assetThumbUrl, assetUrl } from '../assets/urls';
 import { getMeta, setMeta, type Db } from '../db/database';
 import type { WorkspacePaths } from '../env';
@@ -42,6 +42,7 @@ interface SessionRow {
   source_asset_id: string | null;
   source_label: string | null;
   result_node_id: string | null;
+  source_file: string | null;
   handoff_rel_dir: string;
   status: string;
   mode: string;
@@ -225,6 +226,7 @@ export class PhotoCraftService {
       resultNodeId: row.result_node_id,
       sourceAssetId: row.source_asset_id,
       sourceLabel: row.source_label,
+      sourceFile: row.source_file ?? null,
       handoffRelDir: row.handoff_rel_dir,
       status: row.status as PhotoCraftSession['status'],
       mode: row.mode as PhotoCraftSession['mode'],
@@ -426,11 +428,23 @@ export class PhotoCraftService {
     let sourceBytes: Buffer;
     let sourceAssetId: string | null = null;
     let sourceLabel: string | null = input.sourceLabel ?? null;
+    let sourceFile: string | null = null;
     if (source.kind === 'asset') {
-      if (!this.assets.getRow(source.assetId)) throw new AppError('asset_missing', '要编辑的素材不存在或已被清理');
-      sourceBytes = await this.assets.readBytes(source.assetId);
+      const assetRow = this.assets.getRow(source.assetId);
+      if (!assetRow) throw new AppError('asset_missing', '要编辑的素材不存在或已被清理');
       sourceAssetId = source.assetId;
-      if (!sourceLabel) sourceLabel = this.assets.get(source.assetId)?.originalName ?? null;
+      if (!sourceLabel) sourceLabel = assetRow.original_name ?? null;
+      // 生成结果保存在用户输出文件夹时，以该源文件为准，后续修改也写回同一文件
+      if (assetRow.source_path && existsSync(assetRow.source_path)) {
+        try {
+          sourceBytes = await readFile(assetRow.source_path);
+          sourceFile = assetRow.source_path;
+        } catch {
+          sourceBytes = await this.assets.readBytes(source.assetId);
+        }
+      } else {
+        sourceBytes = await this.assets.readBytes(source.assetId);
+      }
     } else {
       const file = await this.folders.readFile(source.folderId, source.relPath);
       sourceBytes = file.bytes;
@@ -468,10 +482,10 @@ export class PhotoCraftService {
     const now = this.nowIso();
     this.db
       .prepare(
-        `INSERT INTO edit_sessions (id, project_id, source_node_id, source_asset_id, source_label, result_node_id, handoff_rel_dir, status, mode, managed_doc_path, last_version, last_hash, versions_json, last_error, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, NULL, ?, 'editing', 'managed', ?, 0, ?, '[]', NULL, ?, ?)`
+        `INSERT INTO edit_sessions (id, project_id, source_node_id, source_asset_id, source_label, result_node_id, source_file, handoff_rel_dir, status, mode, managed_doc_path, last_version, last_hash, versions_json, last_error, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'editing', 'managed', ?, 0, ?, '[]', NULL, ?, ?)`
       )
-      .run(sessionId, projectId, sourceNodeId, sourceAssetId, sourceLabel, relDir, `${relDir}/source.png`, hash, now, now);
+      .run(sessionId, projectId, sourceNodeId, sourceAssetId, sourceLabel, sourceFile, relDir, `${relDir}/source.png`, hash, now, now);
 
     this.startSessionWatcher(sessionId);
     const relSource = `${relDir}/source.png`;
@@ -529,6 +543,27 @@ export class PhotoCraftService {
 
   private sessionAbsDir(sessionId: string): string {
     return path.join(this.paths.handoffDir, 'sessions', sessionId);
+  }
+
+  /** 把 PhotoCraft 产生的新版本字节写回用户输出文件夹中的源文件（尽量保持原扩展名与原子替换）。 */
+  private async writeBackSourceFile(sourceFile: string, bytes: Uint8Array): Promise<void> {
+    const ext = path.extname(sourceFile).toLowerCase() || '.png';
+    const encoded = await convertImageToExtension(bytes, ext);
+    await mkdir(path.dirname(sourceFile), { recursive: true });
+    const tmp = `${sourceFile}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      await writeFile(tmp, encoded);
+      try {
+        await rename(tmp, sourceFile);
+      } catch {
+        // Windows 上目标被 PhotoCraft 占用时 rename 可能失败：退化为直接覆盖写入
+        await writeFile(sourceFile, encoded);
+        await unlink(tmp).catch(() => undefined);
+      }
+    } catch (error) {
+      await unlink(tmp).catch(() => undefined);
+      throw error;
+    }
   }
 
   private recoverWatchers(): void {
@@ -748,6 +783,15 @@ export class PhotoCraftService {
       last_error: null,
       status: fresh.status === 'error' ? 'editing' : fresh.status
     });
+    // 源文件来自用户输出文件夹时：把新版本写回同一文件，并让新素材继续指向它
+    if (fresh.source_file) {
+      this.assets.setSourcePath(asset.id, fresh.source_file);
+      try {
+        await this.writeBackSourceFile(fresh.source_file, bytes);
+      } catch (error) {
+        this.logger?.warn('photocraft.writeback_failed', { sessionId, message: error instanceof Error ? error.message : String(error) });
+      }
+    }
     const session = this.rowToSession(updated);
     const event: PhotoCraftVersionEvent = {
       session,
@@ -759,6 +803,10 @@ export class PhotoCraftService {
       thumbUrl: assetThumbUrl(asset.id)
     };
     this.events.emit(EV.photocraftVersion, event);
+    // outbox 导出副本已入库为版本，及时删除避免 handoff 目录无限增长
+    if (rel.startsWith('outbox/')) {
+      await unlink(absPath).catch(() => undefined);
+    }
     this.logger?.info('photocraft.version_added', { sessionId, version: versions.length, via, width: asset.width, height: asset.height });
     return { added: true, session, version };
   }

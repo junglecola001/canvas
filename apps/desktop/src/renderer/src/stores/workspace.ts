@@ -254,6 +254,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         await library.bootstrap();
         const config = useLibraryStore.getState().config;
         if (config?.theme) useUiStore.getState().setThemeMode(config.theme);
+        if (config) {
+          useUiStore.getState().hydrateLayout({
+            leftPanelWidth: config.leftPanelWidth,
+            inspectorWidth: config.inspectorWidth
+          });
+        }
         if (config?.lastProjectId && projects.some((project) => project.id === config.lastProjectId)) {
           try {
             await get().openProject(config.lastProjectId);

@@ -19,6 +19,7 @@ import {
   type CanvasBridge,
   type Config,
   type CustomPrompt,
+  type FolderDirectory,
   type FolderEntry,
   type FolderSource,
   type GenerationJob,
@@ -48,6 +49,7 @@ interface MockAsset {
   bytes: number;
   originalName: string | null;
   sourceKind: AssetSourceKind;
+  sourcePath: string | null;
   createdAt: string;
   url: string;
   thumbUrl: string;
@@ -194,8 +196,11 @@ function defaultConfig(): Config {
     theme: 'system',
     language: 'zh-CN',
     photoCraftPath: null,
+    outputDir: null,
     retentionDays: 7,
     concurrency: 2,
+    leftPanelWidth: 336,
+    inspectorWidth: 312,
     lastProjectId: null,
     lastGeneration: { providerId: 'prov_demo', model: 'gpt-image-1', size: '1024x1024', n: 1 },
     window: { width: 1440, height: 900 }
@@ -249,6 +254,7 @@ function loadState(): MockState {
       if (raw) {
         const parsed = JSON.parse(raw) as MockState;
         if (parsed && parsed.version === 2) {
+          parsed.config = { ...defaultConfig(), ...(parsed.config ?? {}) };
           // 上次会话未结束的任务标记为已中断
           for (const job of parsed.jobs ?? []) {
             if (['preparing', 'submitting', 'running', 'downloading'].includes(job.status)) {
@@ -318,7 +324,7 @@ export function createMockBridge(): CanvasBridge {
     timers.add(timer);
   };
 
-  const addAsset = (input: { title: string; subtitle: string; width: number; height: number; variant: number; sourceKind: AssetSourceKind; originalName?: string | null; mime?: string }): AssetRecord => {
+  const addAsset = (input: { title: string; subtitle: string; width: number; height: number; variant: number; sourceKind: AssetSourceKind; originalName?: string | null; mime?: string; sourcePath?: string | null }): AssetRecord => {
     const id = mockAssetId(nextId());
     const [hueA, hueB] = mockColors(input.variant);
     const url = svgDataUrl(input.title, input.subtitle, input.width, input.height, hueA, hueB, input.variant);
@@ -331,6 +337,7 @@ export function createMockBridge(): CanvasBridge {
       bytes: url.length,
       originalName: input.originalName ?? null,
       sourceKind: input.sourceKind,
+      sourcePath: input.sourcePath ?? null,
       createdAt: now(),
       url,
       thumbUrl: url
@@ -426,6 +433,9 @@ export function createMockBridge(): CanvasBridge {
       const outputs: GenerationOutput[] = [];
       for (let index = 0; index < n; index += 1) {
         const excerpt = current.prompt.replace(/\s+/g, ' ').slice(0, 16) || '生成结果';
+        const savedPath = state.config.outputDir
+          ? `${state.config.outputDir}\\generated-${current.id.slice(-6)}-${index + 1}.svg`
+          : null;
         const asset = addAsset({
           title: excerpt,
           subtitle: `生成结果 ${index + 1} · ${current.model}`,
@@ -433,9 +443,10 @@ export function createMockBridge(): CanvasBridge {
           height: h ?? 1024,
           variant: (state.counter + index) % 8,
           sourceKind: 'generated',
-          originalName: `generated-${index + 1}.svg`
+          originalName: `generated-${index + 1}.svg`,
+          sourcePath: savedPath
         });
-        outputs.push({ assetId: asset.id, mime: asset.mime, width: asset.width, height: asset.height, bytes: asset.bytes, url: asset.url, thumbUrl: asset.thumbUrl });
+        outputs.push({ assetId: asset.id, mime: asset.mime, width: asset.width, height: asset.height, bytes: asset.bytes, url: asset.url, thumbUrl: asset.thumbUrl, savedPath });
       }
       current.outputs = outputs;
       current.outputAssetIds = outputs.map((output) => output.assetId);
@@ -456,7 +467,8 @@ export function createMockBridge(): CanvasBridge {
       height: 1024,
       variant: (state.counter + n * 3 + (via === 'pull' ? 2 : 0)) % 8,
       sourceKind: 'photocraft-edit',
-      originalName: `${session.id}-v${n}.svg`
+      originalName: `${session.id}-v${n}.svg`,
+      sourcePath: session.sourceFile ?? null
     });
     const version: ImageVersion = {
       id: `ver_mock_${nextId()}`,
@@ -531,12 +543,22 @@ export function createMockBridge(): CanvasBridge {
     [CH.configGet]: () => structuredClone(state.config),
     [CH.configUpdate]: (payload: { patch: Partial<Config> }) => {
       const patch = payload?.patch ?? {};
-      state.config = {
+      const next: Config = {
         ...state.config,
         ...patch,
+        outputDir: patch.outputDir === null ? null : typeof patch.outputDir === 'string' && patch.outputDir.trim() ? patch.outputDir.trim() : state.config.outputDir,
+        leftPanelWidth:
+          typeof patch.leftPanelWidth === 'number'
+            ? Math.min(640, Math.max(240, Math.round(patch.leftPanelWidth)))
+            : state.config.leftPanelWidth,
+        inspectorWidth:
+          typeof patch.inspectorWidth === 'number'
+            ? Math.min(640, Math.max(260, Math.round(patch.inspectorWidth)))
+            : state.config.inspectorWidth,
         lastGeneration: { ...state.config.lastGeneration, ...(patch.lastGeneration ?? {}) },
         window: { ...state.config.window, ...(patch.window ?? {}) }
       };
+      state.config = next;
       persist();
       return structuredClone(state.config);
     },
@@ -776,16 +798,46 @@ export function createMockBridge(): CanvasBridge {
       emit(EV.foldersChanged, { folderId: folder.id, added: 0, updated: 0, removed: 0, reason: 'manual' });
       return folderSource(folder);
     },
-    [CH.foldersEntries]: (payload: { folderId: string; page?: number; pageSize?: number; query?: string }) => {
+    [CH.foldersEntries]: (payload: { folderId: string; page?: number; pageSize?: number; query?: string; dir?: string }) => {
       const folder = state.folders.find((item) => item.id === payload.folderId);
       if (!folder) throw new ApiFailure('folder_not_found', '文件夹来源不存在或已被移除');
       const query = (payload.query ?? '').trim().toLowerCase();
-      const filtered = folder.entries.filter((entry) => !query || entry.relPath.toLowerCase().includes(query) || entry.name.toLowerCase().includes(query));
+      const navigating = payload.dir !== undefined;
+      const dir = navigating ? String(payload.dir ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') : '';
+      const prefix = dir ? `${dir}/` : '';
+      let filtered = folder.entries.filter((entry) => !query || entry.relPath.toLowerCase().includes(query) || entry.name.toLowerCase().includes(query));
+      if (navigating) {
+        if (query) {
+          if (prefix) filtered = filtered.filter((entry) => entry.relPath.startsWith(prefix));
+        } else if (prefix) {
+          filtered = filtered.filter((entry) => entry.relPath.startsWith(prefix) && !entry.relPath.slice(prefix.length).includes('/'));
+        } else {
+          filtered = filtered.filter((entry) => !entry.relPath.includes('/'));
+        }
+      }
+      const directories: FolderDirectory[] = [];
+      if (!query) {
+        const seen = new Map<string, number>();
+        for (const entry of folder.entries) {
+          if (!entry.relPath.startsWith(prefix)) continue;
+          const rest = entry.relPath.slice(prefix.length);
+          const slash = rest.indexOf('/');
+          if (slash <= 0) continue;
+          const name = rest.slice(0, slash);
+          const relPath = `${prefix}${name}`;
+          seen.set(relPath, (seen.get(relPath) ?? 0) + 1);
+        }
+        for (const [relPath, imageCount] of [...seen.entries()].sort((a, b) => a[0].localeCompare(b[0], 'zh-CN'))) {
+          directories.push({ relPath, name: relPath.split('/').pop() ?? relPath, imageCount });
+        }
+      }
       const pageSize = Math.max(1, Math.min(500, payload.pageSize ?? 120));
       const page = Math.max(1, payload.page ?? 1);
       const start = (page - 1) * pageSize;
       return {
         items: filtered.slice(start, start + pageSize).map((entry) => entryDto(folder, entry)),
+        directories,
+        dir: navigating ? dir : '',
         total: filtered.length,
         page,
         pageSize,
@@ -1064,6 +1116,7 @@ export function createMockBridge(): CanvasBridge {
     },
     [CH.photocraftRedetect]: () => mockPhotoCraftStatus(),
     [CH.photocraftBeginEdit]: (payload: { projectId: string; sourceNodeId: string; source: { kind: 'asset'; assetId: string } | { kind: 'folder'; folderId: string; relPath: string }; sourceLabel?: string }) => {
+      const sourceAsset = payload.source.kind === 'asset' ? state.assets[payload.source.assetId] : undefined;
       const session: PhotoCraftSession = {
         id: `eds_mock_${nextId()}`,
         projectId: payload.projectId,
@@ -1071,6 +1124,7 @@ export function createMockBridge(): CanvasBridge {
         resultNodeId: null,
         sourceAssetId: payload.source.kind === 'asset' ? payload.source.assetId : null,
         sourceLabel: payload.sourceLabel ?? (payload.source.kind === 'folder' ? payload.source.relPath : null),
+        sourceFile: sourceAsset?.sourcePath ?? null,
         handoffRelDir: '',
         status: 'editing',
         mode: 'managed',
