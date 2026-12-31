@@ -16,7 +16,7 @@ async function createProject(user: ReturnType<typeof userEvent.setup>): Promise<
   expect(await screen.findByRole('button', { name: /新功能测试/ })).toBeInTheDocument();
 }
 
-describe('边栏宽度、输出文件夹与子文件夹分类', () => {
+describe('工作区与创作界面', () => {
   beforeEach(() => {
     resetMockBridgeForTests();
     useWorkspaceStore.setState({
@@ -35,6 +35,7 @@ describe('边栏宽度、输出文件夹与子文件夹分类', () => {
       leftPanelWidth: 336,
       leftTab: 'prompts',
       inspectorOpen: true,
+      chatOpen: false,
       inspectorWidth: 312,
       settingsOpen: false,
       toasts: []
@@ -44,6 +45,49 @@ describe('边栏宽度、输出文件夹与子文件夹分类', () => {
   afterEach(() => {
     cleanup();
   });
+
+  it('在画布与对话式生图页切换，并通过图片模型生成结果', async () => {
+    const user = userEvent.setup();
+    await createProject(user);
+
+    const canvasBanner = screen.getByRole('banner');
+    await user.click(within(canvasBanner).getByRole('button', { name: '生图对话' }));
+    const chat = screen.getByRole('main', { name: '对话式生图' });
+    const materials = screen.getByRole('complementary', { name: '创作素材' });
+    expect(screen.queryByRole('complementary', { name: '检查器' })).not.toBeInTheDocument();
+
+    const input = within(chat).getByRole('textbox', { name: '生图提示词' });
+    const prompt = '清晨雾中的松林，柔和金色光线';
+    fireEvent.change(input, { target: { value: prompt } });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(await api.generationList()).toHaveLength(0);
+    await user.click(within(materials).getByRole('button', { name: '保存当前提示词' }));
+    const saved = await within(materials).findByRole('button', { name: `使用提示词：${prompt}` });
+    fireEvent.change(input, { target: { value: '' } });
+    await user.click(saved);
+    expect(input).toHaveValue(prompt);
+    await user.click(within(materials).getByRole('button', { name: '添加本地参考图' }));
+    expect(await within(materials).findByRole('img', { name: /sample-.*\.jpg/ })).toBeInTheDocument();
+    await user.click(within(chat).getByRole('button', { name: '生成图片' }));
+    expect(await within(chat).findByRole('img', { name: '生成结果' }, { timeout: 10000 })).toBeInTheDocument();
+
+    const promptNode = useWorkspaceStore.getState().doc?.nodes.find((node) => node.type === 'prompt' && node.data.text === prompt);
+    const generatorNode = useWorkspaceStore.getState().doc?.nodes.find((node) => node.type === 'generator');
+    expect(promptNode).toBeDefined();
+    expect(generatorNode).toBeDefined();
+    const [job] = await api.generationList({ projectId: useWorkspaceStore.getState().current!.id });
+    expect(job?.prompt).toBe(prompt);
+    expect(job?.references).toEqual([expect.objectContaining({ kind: 'asset' })]);
+    expect(useWorkspaceStore.getState().doc?.nodes.some((node) => node.type === 'image' && node.data.origin === 'generated')).toBe(true);
+
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(useWorkspaceStore.getState().doc?.nodes).toContain(promptNode);
+    expect(within(within(chat).getByRole('article', { name: '生成记录' })).getByText(prompt)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '返回节点画布' }));
+    expect(screen.getByRole('banner')).toBe(canvasBanner);
+    await user.click(within(canvasBanner).getByRole('button', { name: '生图对话' }));
+    expect(await within(chat).findByRole('img', { name: '生成结果' })).toBeInTheDocument();
+  }, 120000);
 
   it('可拖拽调整左右边栏宽度并持久化到配置', async () => {
     const user = userEvent.setup();

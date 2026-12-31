@@ -7,6 +7,7 @@ import { ConfirmHost, Lightbox, Toasts } from './components/Overlays';
 import { CanvasView } from './features/canvas/CanvasView';
 import { Inspector } from './features/canvas/Inspector';
 import { TopBar } from './features/canvas/TopBar';
+import { ChatPage } from './features/chat/ChatPanel';
 import { useCanvasShortcuts } from './features/canvas/useCanvasShortcuts';
 import { LeftPanel } from './features/layout/LeftPanel';
 import { PhotoCraftGuide } from './features/photocraft/PhotoCraftGuide';
@@ -102,6 +103,7 @@ function useBackendEvents(): void {
 export function App() {
   const ready = useWorkspaceStore((state) => state.ready);
   const current = useWorkspaceStore((state) => state.current);
+  const chatOpen = useUiStore((state) => state.chatOpen);
 
   useThemeEffect();
   useBackendEvents();
@@ -129,14 +131,19 @@ export function App() {
       {!current ? (
         <ProjectHub />
       ) : (
-        <div className="flex h-full flex-col bg-app">
-          <TopBar />
-          <div className="flex min-h-0 flex-1">
-            <LeftPanel />
-            <main className="relative min-w-0 flex-1">
-              <CanvasView key={current.id} projectId={current.id} />
-            </main>
-            <Inspector />
+        <div className="relative h-full bg-app">
+          <div hidden={chatOpen} className={chatOpen ? undefined : 'flex h-full flex-col'}>
+            <TopBar />
+            <div className="flex min-h-0 flex-1">
+              <LeftPanel />
+              <main className="relative min-w-0 flex-1">
+                <CanvasView key={current.id} projectId={current.id} />
+              </main>
+              <Inspector />
+            </div>
+          </div>
+          <div hidden={!chatOpen} className={chatOpen ? 'flex h-full' : undefined}>
+            <ChatPage key={current.id} projectId={current.id} />
           </div>
         </div>
       )}

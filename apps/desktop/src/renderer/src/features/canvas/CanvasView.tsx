@@ -257,7 +257,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
   // 粘贴剪贴板中的图片
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
-      if (isEditableTarget(event.target)) return;
+      if (useUiStore.getState().chatOpen || isEditableTarget(event.target)) return;
       const items = event.clipboardData?.items;
       if (!items) return;
       const imageItems: File[] = [];

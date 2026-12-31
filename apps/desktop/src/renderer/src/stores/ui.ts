@@ -33,6 +33,7 @@ interface UiState {
   leftPanelWidth: number;
   leftTab: LeftTab;
   inspectorOpen: boolean;
+  chatOpen: boolean;
   inspectorWidth: number;
   settingsOpen: boolean;
   settingsTab: SettingsTab;
@@ -50,6 +51,7 @@ interface UiState {
   setInspectorWidth: (width: number) => void;
   hydrateLayout: (layout: { leftPanelWidth?: number; inspectorWidth?: number }) => void;
   toggleInspector: () => void;
+  toggleChat: () => void;
   openSettings: (tab?: SettingsTab) => void;
   closeSettings: () => void;
   setSettingsTab: (tab: SettingsTab) => void;
@@ -72,6 +74,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   leftPanelWidth: PANEL_WIDTH_LIMITS.left.default,
   leftTab: 'prompts',
   inspectorOpen: true,
+  chatOpen: false,
   inspectorWidth: PANEL_WIDTH_LIMITS.inspector.default,
   settingsOpen: false,
   settingsTab: 'providers',
@@ -103,6 +106,7 @@ export const useUiStore = create<UiState>((set, get) => ({
           : state.inspectorWidth
     })),
   toggleInspector: () => set((state) => ({ inspectorOpen: !state.inspectorOpen })),
+  toggleChat: () => set((state) => ({ chatOpen: !state.chatOpen })),
 
   openSettings: (tab) => set((state) => ({ settingsOpen: true, settingsTab: tab ?? state.settingsTab })),
   closeSettings: () => set({ settingsOpen: false }),

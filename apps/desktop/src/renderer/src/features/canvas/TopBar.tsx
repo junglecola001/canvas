@@ -6,6 +6,7 @@ import {
   Download,
   FolderOpen,
   History,
+  MessageCircle,
   Moon,
   Paintbrush,
   Pencil,
@@ -44,6 +45,8 @@ export function TopBar() {
   const leftPanelOpen = useUiStore((state) => state.leftPanelOpen);
   const leftTab = useUiStore((state) => state.leftTab);
   const toggleLeftPanel = useUiStore((state) => state.toggleLeftPanel);
+  const chatOpen = useUiStore((state) => state.chatOpen);
+  const toggleChat = useUiStore((state) => state.toggleChat);
   const openSettings = useUiStore((state) => state.openSettings);
   const resolvedTheme = useUiStore((state) => state.resolvedTheme);
   const setThemeMode = useUiStore((state) => state.setThemeMode);
@@ -205,6 +208,19 @@ export function TopBar() {
       >
         <FolderOpen className="h-3.5 w-3.5" />
         {t('topbar.folders')}
+      </button>
+
+      <button
+        type="button"
+        aria-pressed={chatOpen}
+        className={cn(
+          'focus-ring flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] transition-colors',
+          chatOpen ? 'bg-accentsoft font-medium text-accent' : 'text-ink2 hover:bg-panel2 hover:text-ink'
+        )}
+        onClick={toggleChat}
+      >
+        <MessageCircle className="h-3.5 w-3.5" />
+        生图对话
       </button>
 
       <span className="mx-1 h-5 w-px bg-line" />

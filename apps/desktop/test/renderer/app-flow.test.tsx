@@ -38,7 +38,8 @@ describe('App 完整创作流程（Mock Bridge）', () => {
       const projectId = useWorkspaceStore.getState().current!.id;
 
       // 提示词库：用内置提示词“窗边自然光人像”生成
-      const card = (await screen.findByText('窗边自然光人像')).closest('article');
+      const promptPanel = screen.getByRole('complementary', { name: '提示词库' });
+      const card = (await within(promptPanel).findByText('窗边自然光人像')).closest('article');
       expect(card).not.toBeNull();
       await user.click(within(card as HTMLElement).getByRole('button', { name: '用此提示词生成' }));
       let doc = useWorkspaceStore.getState().doc!;

@@ -25,7 +25,7 @@ export function useCanvasShortcuts(): void {
       const workspace = useWorkspaceStore.getState();
       if (!workspace.current || !workspace.doc) return;
       const ui = useUiStore.getState();
-      if (ui.settingsOpen || ui.lightbox || ui.confirmState || ui.photoCraftGuide) return;
+      if (ui.chatOpen || ui.settingsOpen || ui.lightbox || ui.confirmState || ui.photoCraftGuide) return;
 
       const target = event.target;
       const editing = isEditableTarget(target);
